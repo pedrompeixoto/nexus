@@ -1,6 +1,6 @@
 ---
 name: create-issue
-description: Create a Linear issue (bug, feature, or task) in the nexus project. Use when the user asks to create, file, or open an issue (also called a ticket).
+description: Create a Linear issue (bug, feature, or task)
 ---
 
 Create an issue in Linear via the Linear MCP server.
