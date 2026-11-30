@@ -36,32 +36,54 @@ Examples: "Normalize emails before auth lookup", "Verify webhook signatures", "P
 
 Open issues with what's wrong or missing, then what to do.
 
+Copy the template's structure exactly: every section is a `##` Markdown
+header, never bold text or an inline label. Replace the `<...>` and `...`
+placeholders with the issue's content.
+
 ### Bug
+
+```markdown
 <What's broken>. <Fix it>.
 
-**Steps to reproduce**
+## Steps to reproduce
 1. ...
-**Expected** — ...
-**Actual** — ...
-**Acceptance criteria**
-- [ ] ...
 
-Example: "Users can't log in with an email that has uppercase letters. Normalize emails to lowercase before auth lookup."
+## Expected
+...
+
+## Actual
+...
+
+## Acceptance criteria
+- [ ] ...
+```
+
+Example opening: "Users can't log in with an email that has uppercase letters. Normalize emails to lowercase before auth lookup."
 
 ### Feature
+
+```markdown
 <What users can't do>. <Build what lets them>.
 
-**Details** — the approach, edge cases, and what's out of scope.
-**Acceptance criteria**
-- [ ] ...
+## Details
+The approach, edge cases, and what's out of scope.
 
-Example: "Can't validate webhook payloads. Implement signature verification on incoming webhooks."
+## Acceptance criteria
+- [ ] ...
+```
+
+Example opening: "Can't validate webhook payloads. Implement signature verification on incoming webhooks."
 
 ### Task
+
+```markdown
 <What's wrong or missing internally>. <The work>.
 
-**Details** — the specifics of the work.
-**Acceptance criteria**
-- [ ] ...
+## Details
+The specifics of the work.
 
-Example: "CI takes 15 minutes because tests run serially. Parallelize the test suite."
+## Acceptance criteria
+- [ ] ...
+```
+
+Example opening: "CI takes 15 minutes because tests run serially. Parallelize the test suite."
