@@ -31,7 +31,10 @@ skill that files them from one template per type.">
   not every file, and don't focus on tests.>
 
 ## How to test
-1. <Numbered steps a reviewer can follow to check that the change works.>
+1. <Numbered steps a reviewer can follow to check that the change works. Include
+   only steps specific to this change: what to do and what should happen. Leave
+   out setup every reviewer does anyway, such as checking out the branch,
+   installing dependencies or starting the app.>
 
 ## Validation
 - `<command or check>`: <result>
