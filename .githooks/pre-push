@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refuse pushes to the default branch. GitHub rejects them too; this catches
+# it before anything leaves the machine.
+
+default=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+default=${default#refs/remotes/origin/}
+default=${default:-main}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/$default" ]; then
+    echo "pre-push: refusing to push to '$default'. Open a pull request instead." >&2
+    exit 1
+  fi
+done
+exit 0
