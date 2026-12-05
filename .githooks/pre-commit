@@ -1,0 +1,14 @@
+#!/bin/sh
+# Refuse commits on the default branch. GitHub already rejects pushes to it,
+# so this stops the mistake before there are commits to move off it.
+
+branch=$(git symbolic-ref --quiet --short HEAD) || exit 0  # detached HEAD
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
+default=${default#origin/}
+default=${default:-main}
+
+if [ "$branch" = "$default" ]; then
+  echo "pre-commit: refusing to commit on '$default'." >&2
+  echo "Create a branch first: git switch -c <branch>" >&2
+  exit 1
+fi
