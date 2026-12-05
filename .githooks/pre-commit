@@ -3,8 +3,8 @@
 # so this stops the mistake before there are commits to move off it.
 
 branch=$(git symbolic-ref --quiet --short HEAD) || exit 0  # detached HEAD
-default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-default=${default#origin/}
+default=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+default=${default#refs/remotes/origin/}
 default=${default:-main}
 
 if [ "$branch" = "$default" ]; then

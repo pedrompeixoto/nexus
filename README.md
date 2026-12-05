@@ -10,5 +10,10 @@ Turn on the project's git hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-The `pre-commit` and `pre-push` hooks refuse commits on, and pushes to, the
-default branch.
+This replaces any global `core.hooksPath`, and hooks in `.git/hooks` stop
+running.
+
+The `pre-commit` and `pre-merge-commit` hooks refuse commits and merge commits
+on the default branch. Git runs no such hook for cherry-pick, revert, rebase or
+fast-forward merges, so those can still land on local `main`; the `pre-push`
+hook refuses any push to the default branch, so they never leave the machine.
