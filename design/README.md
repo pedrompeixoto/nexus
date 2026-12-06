@@ -38,6 +38,10 @@ opened that way from reading the token files, so the page needs the server.
 
 - **Appearance:** pick System, Light or Dark in the sidebar, or press `t`.
 - **Copy a token name:** click an item, or select it and press `y`.
+- **Copy a token value:** click the value, or select the item and press `Y`.
+  For a color, `Y` copies the hex for the current appearance, and clicking
+  either hex copies that one. For a text style, the value is the CSS font
+  shorthand, such as `600 20px/28px system-ui, sans-serif`.
 - **Move around:** `j`/`k` or ↑↓ move through items, `gg`/`G` jump to the
   first or last, and `⌃d`/`⌃u` move half a screen.
 - **Find anything:** `⌘K`, `:` or `/` opens the command palette.

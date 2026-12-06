@@ -59,6 +59,14 @@ section { margin-top: var(--space-2xl); }
 .item:hover { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-hover-pct), var(--fill)); }
 .item:active { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-pressed-pct), var(--fill)); }
 .item.is-selected { --fill: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent); }
+/* A token value: a code chip with a copy icon. Clicking it copies the value. */
+.value { display: inline-flex; align-items: center; gap: var(--space-xs); height: var(--size-badge); padding: 0 var(--space-xs);
+  border-radius: var(--radius-sm); background: var(--color-background); border: var(--size-border) solid var(--color-border);
+  font: var(--text-code); color: var(--color-text-secondary); white-space: nowrap; cursor: copy; }
+.value .icon { width: 12px; height: 12px; }
+.value:hover { border-color: var(--color-border-strong); color: var(--color-text-primary); }
+.value:hover .icon { color: var(--color-accent); }
+.values { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: var(--space-xs) 0; }
 .copied { position: absolute; right: var(--space-md); top: 50%; transform: translateY(-50%); }
 
 /* Color */
@@ -69,14 +77,14 @@ section { margin-top: var(--space-2xl); }
 .swatch .text { display: flex; flex-direction: column; min-width: 0; }
 
 /* Token rows */
-.token-row { display: grid; grid-template-columns: 160px 56px 88px minmax(0, 1fr); align-items: center; gap: var(--space-md);
+.token-row { display: grid; grid-template-columns: 160px 88px 88px minmax(0, 1fr); align-items: center; gap: var(--space-md);
   min-height: var(--size-row); padding: var(--space-sm) var(--space-md); }
 .token-row + .token-row::before, .row + .row::before { content: ""; position: absolute; top: 0; right: var(--space-md);
   left: var(--space-md); border-top: var(--size-border) solid var(--color-border); }
 .row.has-icon + .row.has-icon::before { left: calc(var(--space-md) * 2 + var(--size-icon)); }
 .token-row.is-selected::before, .token-row.is-selected + .token-row::before, .token-row:hover::before, .token-row:hover + .token-row::before,
 .row.is-selected::before, .row.is-selected + .row::before, .row:hover::before, .row:hover + .row::before { display: none; }
-.type-row { grid-template-columns: 160px 112px minmax(0, 1fr); }
+.type-row { grid-template-columns: 160px 136px minmax(0, 1fr); }
 .type-row .use { grid-column: 3; }
 .viz-bar { height: var(--space-sm); background: var(--color-accent); border-radius: var(--radius-sm); }
 .viz-box { width: 32px; height: 32px; background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); }
@@ -198,6 +206,7 @@ const ICONS = {
   branch: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="4.5" r="1.5"/><path d="M4 5v6M12 6v1a3 3 0 0 1-3 3H6a2 2 0 0 0-2 2"/>',
   hash: '<path d="M6.5 2.5l-1.5 11M11.5 2.5l-1.5 11M3 6h10.5M2.5 10h10.5"/>',
   token: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5"/>',
   action: '<path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -407,21 +416,30 @@ const SECTIONS = [
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
 
+// Every token item copies its name (click it, or y) and its value (click the value, or Y).
+const COPY_HINT = 'Click or press y to copy the name. Click the value or press Y to copy the value.';
+const valueText = (v, label = v, which = '') =>
+  `<span class="value" data-value="${esc(v)}" title="Click to copy ${which}${esc(v)}">${esc(label)}${icon('copy')}</span>`;
+
 function tokenRows(group, viz) {
-  return Object.entries(tokens[group]).map(([n, t]) => `
-    <div class="token-row item" data-item data-copy="${group}.${n}" title="Click or press y to copy ${group}.${n}">
-      <span class="code">${group}.${n}</span><span class="code secondary-text">${t.value}</span>
+  return Object.entries(tokens[group]).map(([n, t]) => {
+    const value = group === 'opacity' ? String(t.value) : `${t.value}px`;
+    return `
+    <div class="token-row item" data-item data-copy="${group}.${n}" data-value="${value}" title="${COPY_HINT}">
+      <span class="code">${group}.${n}</span><span>${valueText(value)}</span>
       <span>${viz(n, t)}</span><span class="caption secondary-text">${esc(t.use)}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function render() {
   const c = tokens.color;
   const swatches = Object.entries(c).map(([n, v]) => `
-    <div class="swatch item" data-item data-copy="color.${n}" title="Click or press y to copy color.${n}">
+    <div class="swatch item" data-item data-copy="color.${n}" data-value-light="${v.light}" data-value-dark="${v.dark}"
+      title="Click or press y to copy the name. Click a value to copy it, or press Y to copy the one for the current appearance.">
       <div class="chips"><span style="background: ${v.light}" title="light"></span><span style="background: ${v.dark}" title="dark"></span></div>
       <div class="text"><span class="code">color.${n}</span>
-        <span class="caption secondary-text mono">${v.light} · ${v.dark}</span>
+        <span class="values">${valueText(v.light, v.light, 'the light value, ')}${valueText(v.dark, v.dark, 'the dark value, ')}</span>
         <span class="caption secondary-text">${esc(v.use)}</span></div>
     </div>`).join('');
 
@@ -436,12 +454,16 @@ function render() {
       <td>${r.pairs.dark.map((x) => ratio(x, r.min)).join(' ')}</td></tr>`).join('')}
     </tbody></table>`;
 
-  const types = Object.entries(tokens.font.style).map(([n, s]) => `
-    <div class="token-row type-row item" data-item data-copy="font.style.${n}" title="Click or press y to copy font.style.${n}">
-      <span class="code">font.style.${n}</span><span class="code secondary-text">${s.family} ${s.size}/${s['line-height']} ${s.weight}</span>
+  // A text style's value is the CSS font shorthand, such as 600 20px/28px system-ui, sans-serif.
+  const types = Object.entries(tokens.font.style).map(([n, s]) => {
+    const css = `${s.weight} ${s.size}px/${s['line-height']}px ${tokens.font.family[s.family]?.stack ?? s.family}`;
+    return `
+    <div class="token-row type-row item" data-item data-copy="font.style.${n}" data-value="${esc(css)}" title="${COPY_HINT}">
+      <span class="code">font.style.${n}</span><span>${valueText(css, `${s.family} ${s.size}/${s['line-height']} ${s.weight}`, 'the CSS font value, ')}</span>
       <span style="font: var(--text-${n})">${n === 'code' ? 'git switch -c feature/per-99' : 'Ship the design system'}</span>
       <span class="caption secondary-text use">${esc(s.use)}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   const nav = SECTIONS.map(([group, items]) => `
     <div class="group caption secondary-text">${group}</div>
@@ -468,7 +490,7 @@ function render() {
   </div>
   <div class="keys caption secondary-text">
     <span>${kbd('j')}${kbd('k')} move</span><span>${kbd('gg')}${kbd('G')} first, last</span>
-    <span>${kbd('⌃d')}${kbd('⌃u')} half a screen</span><span>${kbd('y')} copy name</span>
+    <span>${kbd('⌃d')}${kbd('⌃u')} half a screen</span><span>${kbd('y')} copy name</span><span>${kbd('Y')} copy value</span>
     <span>${kbd('⌘K')}${kbd(':')} search</span><span>${kbd('t')} appearance</span><span>${kbd('esc')} clear</span>
   </div>
 
@@ -604,12 +626,21 @@ function halfScreen(step) {
   select(index >= 0 ? index : step > 0 ? items.length - 1 : 0);
 }
 
-async function copy(el) {
+// The value to copy for an item: its own, or for a color the one for the current appearance.
+const valueOf = (el) => el.dataset.value ??
+  el.dataset[document.documentElement.dataset.mode === 'dark' ? 'valueDark' : 'valueLight'];
+
+function copyValue(el) {
+  const value = valueOf(el);
+  if (value !== undefined) copy(el, value);
+}
+
+async function copy(el, text = el.dataset.copy) {
   el.querySelector('.copied')?.remove();
   let badge;
   try {
-    await navigator.clipboard.writeText(el.dataset.copy);
-    badge = `<span class="badge success copied">${icon('check')}Copied ${esc(el.dataset.copy)}</span>`;
+    await navigator.clipboard.writeText(text);
+    badge = `<span class="badge success copied">${icon('check')}Copied ${esc(text)}</span>`;
   } catch {
     badge = `<span class="badge error copied">${icon('x')}Couldn't copy</span>`;
   }
@@ -623,7 +654,8 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-item]');
   if (!el) return;
   select(items.indexOf(el));
-  copy(el);
+  const value = e.target.closest('.value');
+  copy(el, value ? value.dataset.value ?? valueOf(el) : el.dataset.copy);
 });
 
 // ---- Command palette -----------------------------------------------------
@@ -640,12 +672,15 @@ const ACTIONS = () => [
   { group: 'Actions', icon: 'action', label: 'Change appearance', detail: modeChoice, hint: 't', run: cycleMode },
   { group: 'Actions', icon: 'action', label: `Turn single-key shortcuts ${singleKeys ? 'off' : 'on'}`, run: () => setSingleKeys(!singleKeys) },
   ...(selected >= 0 ? [{ group: 'Actions', icon: 'action', label: `Copy ${items[selected].dataset.copy}`, hint: 'y', run: () => copy(items[selected]) }] : []),
+  ...(selected >= 0 && valueOf(items[selected]) !== undefined ? [{ group: 'Actions', icon: 'action',
+    label: `Copy the value of ${items[selected].dataset.copy}`, detail: valueOf(items[selected]), hint: 'Y',
+    run: () => copyValue(items[selected]) }] : []),
 ];
 const SECTION_ENTRIES = SECTIONS.flatMap(([, list]) => list.map(([id, title]) =>
   ({ group: 'Sections', icon: 'hash', label: title, run: () => goTo(id) })));
 const TOKEN_ENTRIES = items.filter((el) => el.closest('#card-and-list-row') === null).map((el) => ({
   group: 'Tokens', icon: 'token', label: el.dataset.copy,
-  detail: el.querySelector('.code.secondary-text, .mono.secondary-text')?.textContent ?? '',
+  detail: [...el.querySelectorAll('.value')].map((v) => v.textContent).join(' · '),
   run: () => { select(items.indexOf(el)); el.scrollIntoView({ block: 'center' }); },
 }));
 
@@ -818,6 +853,7 @@ document.addEventListener('keydown', (e) => {
     k: () => move(-1),
     G: () => select(items.length - 1),
     y: () => selected >= 0 && copy(items[selected]),
+    Y: () => selected >= 0 && copyValue(items[selected]),
     ':': openPalette,
     '/': openPalette,
     t: cycleMode,
