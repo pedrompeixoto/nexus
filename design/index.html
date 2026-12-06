@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus design system</title>
+<!--
+  The Nexus design system, rendered from the DTCG token files in tokens/.
+  DESIGN.md is the spec; this page only shows it. Open it with design/serve.sh:
+  browsers block a page opened straight from disk from reading the tokens.
+-->
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-padding-top: var(--space-xl); }
+html[data-mode="light"] { color-scheme: light; }
+html[data-mode="dark"] { color-scheme: dark; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { background: var(--color-background); color: var(--color-text-primary); font: var(--text-body);
+  -webkit-font-smoothing: antialiased; display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+a { color: inherit; text-decoration: none; }
+button, input, select { font: inherit; color: inherit; }
+
+/* Text */
+.title { font: var(--text-title); }
+.headline { font: var(--text-headline); }
+.caption { font: var(--text-caption); }
+.code { font: var(--text-code); }
+.mono { font-family: var(--font-mono); }
+.secondary-text { color: var(--color-text-secondary); }
+.icon { width: var(--size-icon); height: var(--size-icon); flex: none; }
+
+/* Sidebar */
+.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; display: flex; flex-direction: column;
+  gap: var(--space-xs); padding: var(--space-md) var(--space-sm); border-right: var(--size-border) solid var(--color-border); }
+.sidebar .group { padding: var(--space-md) var(--space-md) var(--space-xs); }
+.sidebar .spacer { flex: 1; }
+.sidebar .settings { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-md); }
+.sidebar label { display: flex; align-items: center; gap: var(--space-sm); }
+input[type="checkbox"] { accent-color: var(--color-accent); }
+
+/* Main */
+main { padding: var(--space-2xl); max-width: 1120px; width: 100%; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-lg); }
+.page-head .meta { margin-top: var(--space-xs); }
+.keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); margin-top: var(--space-lg); }
+.keys span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+section { margin-top: var(--space-2xl); }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--space-md); }
+.sub { margin: var(--space-lg) 0 var(--space-sm); }
+.flex { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+
+/* Card */
+.card { background: var(--color-surface); border: var(--size-border) solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-lg); }
+.card.list-card { padding: var(--space-xs); }
+.card.list-card > .headline { padding: var(--space-md) var(--space-md) var(--space-sm); }
+
+/* Items: anything j and k select, and y copies */
+.item { position: relative; border-radius: var(--radius-md); cursor: pointer; --fill: transparent; background: var(--fill); }
+.item:hover { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-hover-pct), var(--fill)); }
+.item:active { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-pressed-pct), var(--fill)); }
+.item.is-selected { --fill: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent); }
+.copied { position: absolute; right: var(--space-md); top: 50%; transform: translateY(-50%); }
+
+/* Color */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-xs); }
+.swatch { display: flex; gap: var(--space-md); padding: var(--space-sm); }
+.chips { display: flex; flex: none; align-self: flex-start; border-radius: var(--radius-md); overflow: hidden; border: var(--size-border) solid var(--color-border); }
+.chips span { width: 28px; height: 48px; }
+.swatch .text { display: flex; flex-direction: column; min-width: 0; }
+
+/* Token rows */
+.token-row { display: grid; grid-template-columns: 160px 56px 88px minmax(0, 1fr); align-items: center; gap: var(--space-md);
+  min-height: var(--size-row); padding: var(--space-sm) var(--space-md); }
+.token-row + .token-row::before, .row + .row::before { content: ""; position: absolute; top: 0; right: var(--space-md);
+  left: var(--space-md); border-top: var(--size-border) solid var(--color-border); }
+.row.has-icon + .row.has-icon::before { left: calc(var(--space-md) * 2 + var(--size-icon)); }
+.token-row.is-selected::before, .token-row.is-selected + .token-row::before, .token-row:hover::before, .token-row:hover + .token-row::before,
+.row.is-selected::before, .row.is-selected + .row::before, .row:hover::before, .row:hover + .row::before { display: none; }
+.type-row { grid-template-columns: 160px 112px minmax(0, 1fr); }
+.type-row .use { grid-column: 3; }
+.viz-bar { height: var(--space-sm); background: var(--color-accent); border-radius: var(--radius-sm); }
+.viz-box { width: 32px; height: 32px; background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); }
+.viz-size { width: 64px; background: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent);
+  border: var(--size-border) solid var(--color-accent); border-radius: var(--radius-sm); }
+.viz-opacity { width: 32px; height: 32px; border-radius: var(--radius-sm); border: var(--size-border) solid var(--color-border); }
+
+/* Contrast */
+table { width: 100%; border-collapse: collapse; font: var(--text-caption); }
+th { text-align: left; font-weight: 400; color: var(--color-text-secondary); padding: var(--space-xs) var(--space-md); }
+td { padding: var(--space-sm) var(--space-md); border-top: var(--size-border) solid var(--color-border); }
+.ratio { display: inline-flex; align-items: center; gap: var(--space-xs); font: var(--text-code); }
+.ratio .icon { width: 12px; height: 12px; }
+.ratio.pass .icon { color: var(--color-success); }
+.ratio.fail { color: var(--color-error); }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: var(--radius-full); vertical-align: middle;
+  margin-right: var(--space-sm); border: var(--size-border) solid var(--color-border); }
+
+/* Button */
+.btn { display: inline-flex; align-items: center; gap: var(--space-xs); height: var(--size-control); padding: 0 var(--space-md);
+  border-radius: var(--radius-md); font: var(--text-body); font-weight: 600; border: none; cursor: pointer; white-space: nowrap;
+  --fill: transparent; background: var(--fill); }
+.btn:hover:not(:disabled), .btn.is-hover { background: color-mix(in srgb, currentColor var(--opacity-hover-pct), var(--fill)); }
+.btn:active:not(:disabled), .btn.is-pressed { background: color-mix(in srgb, currentColor var(--opacity-pressed-pct), var(--fill)); }
+.btn.primary { --fill: var(--color-accent); color: var(--color-on-accent); }
+.btn.primary .kbd { background: none; border: none; color: var(--color-on-accent); }
+.btn.secondary, .btn.destructive { --fill: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); color: var(--color-text-primary); }
+.btn.destructive { color: var(--color-error); }
+.btn.plain { color: var(--color-accent); }
+.btn:disabled { opacity: var(--opacity-disabled); cursor: default; }
+.btn.compact { height: var(--size-badge); padding: 0 var(--space-sm); font: var(--text-caption); font-weight: 600; }
+:focus-visible, .is-focus { outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: 2px; }
+
+/* Text field */
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-md); }
+.field-wrap { display: flex; flex-direction: column; gap: var(--space-xs); }
+.field { display: flex; align-items: center; gap: var(--space-sm); height: var(--size-control); padding: 0 var(--space-md);
+  background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); border-radius: var(--radius-md); }
+.field.search { padding-left: var(--space-sm); padding-right: var(--space-xs); }
+.field .icon { color: var(--color-text-secondary); }
+.field input { flex: 1; min-width: 0; border: none; background: none; outline: none; font: var(--text-body); }
+.field input.mono { font: var(--text-code); }
+.field input::placeholder { color: var(--color-text-secondary); }
+.field:focus-within { border-color: var(--color-accent); outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: 2px; }
+.field.error { border-color: var(--color-error); }
+.field.disabled { opacity: var(--opacity-disabled); }
+.helper.error-text { color: var(--color-error); }
+select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: pointer; }
+
+/* List row */
+.row { display: flex; align-items: center; gap: var(--space-md); min-height: var(--size-row); padding: var(--space-sm) var(--space-md); }
+.row > .icon { color: var(--color-text-secondary); }
+.row .text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.row .text > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .trailing { display: flex; align-items: center; gap: var(--space-sm); }
+.row .actions { display: none; gap: var(--space-xs); }
+.row:hover .actions, .row.is-selected .actions, .row:focus-within .actions { display: flex; }
+.row:hover .actions + .badge, .row.is-selected .actions + .badge, .row:focus-within .actions + .badge { display: none; }
+.sidebar .row { cursor: pointer; border-radius: var(--radius-md); --fill: transparent; background: var(--fill); }
+.sidebar .row:hover { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-hover-pct), var(--fill)); }
+.sidebar .row.is-current { --fill: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent); }
+.sidebar .row::before { display: none; }
+
+/* Badge */
+.badge { display: inline-flex; align-items: center; gap: var(--space-xs); height: var(--size-badge); padding: 0 var(--space-sm);
+  border-radius: var(--radius-full); font: var(--text-caption); font-weight: 600; white-space: nowrap; }
+.badge .icon { width: 12px; height: 12px; }
+.badge.neutral { background: var(--color-border); color: var(--color-text-secondary); }
+.badge.accent { color: var(--color-accent); }
+.badge.success { color: var(--color-success); }
+.badge.warning { color: var(--color-warning); }
+.badge.error { color: var(--color-error); }
+.badge:not(.neutral) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
+
+/* Shortcut hint */
+.kbd { display: inline-flex; align-items: center; justify-content: center; height: var(--size-badge); min-width: var(--size-badge);
+  padding: 0 var(--space-xs); border-radius: var(--radius-sm); background: var(--color-background);
+  border: var(--size-border) solid var(--color-border); font: var(--text-code); color: var(--color-text-secondary); white-space: nowrap; }
+
+/* Command palette */
+.overlay { position: fixed; inset: 0; display: none; }
+.overlay.open { display: block; }
+.palette { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); width: 560px; max-width: calc(100vw - var(--space-2xl));
+  background: var(--color-surface); border: var(--size-border) solid var(--color-border); border-radius: var(--radius-lg);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.28); overflow: hidden; }
+.palette .query { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md) var(--space-lg);
+  border-bottom: var(--size-border) solid var(--color-border); }
+.palette .query .icon { color: var(--color-text-secondary); }
+.palette .query input { flex: 1; border: none; background: none; outline: none; font: var(--text-headline); font-weight: 400; }
+.palette .results { max-height: 50vh; overflow: auto; padding: 0 var(--space-xs) var(--space-xs); }
+.palette .group-head { padding: var(--space-sm) var(--space-md) var(--space-xs); }
+.palette .row { border-radius: var(--radius-md); cursor: pointer; }
+.palette .row::before { display: none; }
+.palette .row.is-selected { background: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent); }
+.palette .match { color: var(--color-accent); font-weight: 600; }
+.palette .empty { padding: var(--space-lg); }
+.palette .footer { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm) var(--space-lg);
+  border-top: var(--size-border) solid var(--color-border); }
+.palette .footer span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+
+/* Shown only when the tokens can't load, so it can't use tokens. */
+.load-error { grid-column: 1 / -1; max-width: 480px; margin: 20vh auto; font: 13px/18px system-ui, sans-serif; color: #444; }
+.load-error h1 { font-size: 20px; line-height: 28px; margin-bottom: 8px; }
+.load-error code { font-family: ui-monospace, monospace; }
+.load-error button { margin-top: 16px; height: 28px; padding: 0 12px; }
+</style>
+</head>
+<body>
+<script type="module">
+const ICONS = {
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  check: '<path d="M3 8.5l3 3 7-7"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  refresh: '<path d="M13 4v3h-3"/><path d="M12.5 7A5 5 0 1 0 13 10"/>',
+  issue: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/>',
+  done: '<circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.4-3.6"/>',
+  pr: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="12.5" r="1.5"/><path d="M4 5v6M12 11V6a2 2 0 0 0-2-2H7"/><path d="M8.5 2.5L7 4l1.5 1.5"/>',
+  branch: '<circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="4.5" r="1.5"/><path d="M4 5v6M12 6v1a3 3 0 0 1-3 3H6a2 2 0 0 0-2 2"/>',
+  hash: '<path d="M6.5 2.5l-1.5 11M11.5 2.5l-1.5 11M3 6h10.5M2.5 10h10.5"/>',
+  token: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>',
+  action: '<path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/>',
+};
+const icon = (name) => `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+const kbd = (keys) => `<span class="kbd">${keys}</span>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---- Load tokens ---------------------------------------------------------
+// The tokens are W3C Design Tokens (DTCG 2025.10) files. nexus.resolver.json
+// lists them in order and picks light.tokens.json or dark.tokens.json with
+// its appearance modifier. This resolves both modes, then flattens them into
+// one object for the page: tokens.color.accent.light, tokens.space.md.value…
+
+const RESOLVER = new URL('tokens/nexus.resolver.json', location.href);
+
+async function loadJSON(url) {
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`${url.pathname}: HTTP ${response.status}`);
+  return response.json();
+}
+const isToken = (node) => node !== null && typeof node === 'object' && '$value' in node;
+const children = (group) => Object.entries(group ?? {}).filter(([name]) => !name.startsWith('$'));
+
+// Later sources win. Groups merge; a token replaces the earlier one whole.
+function merge(into, from) {
+  for (const [key, value] of Object.entries(from)) {
+    const both = [into[key], value].every((v) => v && typeof v === 'object' && !Array.isArray(v) && !isToken(v));
+    into[key] = both ? merge({ ...into[key] }, value) : value;
+  }
+  return into;
+}
+
+async function resolve(resolver, inputs) {
+  let tree = {};
+  for (const item of resolver.resolutionOrder) {
+    const [, kind, name] = item.$ref?.match(/^#\/(sets|modifiers)\/(.+)$/) ?? [, item.type === 'modifier' ? 'modifiers' : 'sets', item.name];
+    const entry = item.$ref ? resolver[kind][name] : item;
+    let sources = entry.sources;
+    if (kind === 'modifiers') {
+      const context = inputs[name] ?? entry.default;
+      sources = entry.contexts[context];
+      if (!sources) throw new Error(`The ${name} modifier has no "${context}" context`);
+    }
+    for (const source of sources) {
+      merge(tree, source.$ref ? await loadJSON(new URL(source.$ref, RESOLVER)) : source);
+    }
+  }
+  return tree;
+}
+
+// Replaces {group.token} references with the value they point to.
+function dereference(value, tree, seen = []) {
+  if (typeof value === 'string' && /^\{[^{}]+\}$/.test(value)) {
+    const path = value.slice(1, -1);
+    if (seen.includes(path)) throw new Error(`Circular reference: ${[...seen, path].join(' → ')}`);
+    const target = path.split('.').reduce((node, key) => node?.[key], tree);
+    if (!isToken(target)) throw new Error(`${value} doesn't point to a token`);
+    return dereference(target.$value, tree, [...seen, path]);
+  }
+  if (Array.isArray(value)) return value.map((v) => dereference(v, tree, seen));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, dereference(v, tree, seen)]));
+  }
+  return value;
+}
+
+const hexOf = (color) => (color.hex ?? '#' + color.components
+  .map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')).toUpperCase();
+const stackOf = (family) => [family].flat().map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ');
+
+function flatten(light, dark) {
+  const value = (tree, token) => dereference(token.$value, tree);
+  const tokens = {
+    meta: light.$extensions?.nexus ?? { name: 'Design system', version: '?' },
+    color: {},
+    font: { family: {}, style: {} },
+  };
+  for (const [n, t] of children(light.color)) {
+    const d = dark.color?.[n];
+    tokens.color[n] = { light: hexOf(value(light, t)), dark: d ? hexOf(value(dark, d)) : '#000000', use: t.$description ?? '' };
+  }
+  for (const [n, t] of children(light.font?.family)) {
+    tokens.font.family[n] = { stack: stackOf(value(light, t)), use: t.$description ?? '' };
+  }
+  for (const [n, t] of children(light.font?.style)) {
+    const v = value(light, t);
+    const family = t.$value.fontFamily.match(/^\{font\.family\.(.+)\}$/)?.[1];
+    tokens.font.style[n] = {
+      family: family ?? stackOf(v.fontFamily),
+      size: v.fontSize.value,
+      'line-height': Math.round(v.fontSize.value * v.lineHeight),
+      weight: v.fontWeight,
+      use: (t.$description ?? '').replace(/ Line height \d+\.$/, ''),
+    };
+  }
+  for (const group of ['space', 'radius', 'size']) {
+    tokens[group] = Object.fromEntries(children(light[group]).map(([n, t]) => [n, { value: value(light, t).value, use: t.$description ?? '' }]));
+  }
+  tokens.opacity = Object.fromEntries(children(light.opacity).map(([n, t]) => [n, { value: value(light, t), use: t.$description ?? '' }]));
+  return tokens;
+}
+
+let tokens;
+try {
+  const resolver = await loadJSON(RESOLVER);
+  const [light, dark] = await Promise.all([resolve(resolver, { appearance: 'light' }), resolve(resolver, { appearance: 'dark' })]);
+  tokens = flatten(light, dark);
+} catch (error) {
+  document.body.innerHTML = `<div class="load-error"><h1>Couldn't load the tokens</h1>
+    <p>This page reads the token files in <code>design/tokens/</code>. Browsers block that for a page opened
+    straight from disk, so start it with <code>design/serve.sh</code>.</p><p><code>${esc(error.message)}</code></p>
+    <button onclick="location.reload()">Try again</button></div>`;
+  throw error;
+}
+
+function cssVariables(mode) {
+  const v = [];
+  for (const [n, c] of Object.entries(tokens.color)) v.push(`--color-${n}: ${c[mode]};`);
+  for (const [n, f] of Object.entries(tokens.font.family)) v.push(`--font-${n}: ${f.stack};`);
+  for (const [n, s] of Object.entries(tokens.font.style)) {
+    const family = tokens.font.family[s.family] ? `var(--font-${s.family})` : s.family;
+    v.push(`--text-${n}: ${s.weight} ${s.size}px/${s['line-height']}px ${family};`);
+  }
+  for (const group of ['space', 'radius', 'size']) {
+    for (const [n, t] of Object.entries(tokens[group])) v.push(`--${group}-${n}: ${t.value}px;`);
+  }
+  for (const [n, t] of Object.entries(tokens.opacity)) {
+    v.push(`--opacity-${n}: ${t.value};`, `--opacity-${n}-pct: ${t.value * 100}%;`);
+  }
+  return v.join('\n  ');
+}
+const style = document.createElement('style');
+style.textContent = ['light', 'dark'].map((m) => `html[data-mode="${m}"] {\n  ${cssVariables(m)}\n}`).join('\n');
+document.head.prepend(style);
+
+// ---- Settings: appearance and single-key shortcuts -----------------------
+
+const MODES = ['system', 'light', 'dark'];
+let modeChoice = localStorage.getItem('nexus-design.mode') ?? 'system';
+let singleKeys = localStorage.getItem('nexus-design.single-keys') !== 'off';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+
+function applyMode() {
+  const mode = modeChoice === 'system' ? (systemDark.matches ? 'dark' : 'light') : modeChoice;
+  document.documentElement.dataset.mode = mode;
+  const select = document.getElementById('mode');
+  if (select) select.value = modeChoice;
+}
+function setMode(choice) {
+  modeChoice = choice;
+  localStorage.setItem('nexus-design.mode', choice);
+  applyMode();
+}
+const cycleMode = () => setMode(MODES[(MODES.indexOf(modeChoice) + 1) % MODES.length]);
+systemDark.addEventListener('change', applyMode);
+applyMode();
+
+// ---- Contrast ------------------------------------------------------------
+
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const luminance = (hex) => {
+  const [r, g, b] = channels(hex).map(linear);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const over = (top, bottom, alpha) => '#' + channels(top)
+  .map((c, i) => Math.round((c * alpha + channels(bottom)[i] * (1 - alpha)) * 255).toString(16).padStart(2, '0'))
+  .join('');
+
+function contrastRows() {
+  const c = tokens.color;
+  const tint = tokens.opacity.tint.value;
+  const rows = [];
+  for (const name of ['text-primary', 'text-secondary', 'accent', 'success', 'warning', 'error']) {
+    if (!c[name]) continue;
+    const pairs = {};
+    for (const m of ['light', 'dark']) {
+      pairs[m] = [c.background[m], c.surface[m], over(c[name][m], c.surface[m], tint)].map((bg) => contrast(c[name][m], bg));
+    }
+    rows.push({ name, min: 4.5, pairs, against: 'background · surface · own tint' });
+  }
+  if (c['border-strong']) {
+    const pairs = {};
+    for (const m of ['light', 'dark']) pairs[m] = [c.background[m], c.surface[m]].map((bg) => contrast(c['border-strong'][m], bg));
+    rows.push({ name: 'border-strong', min: 3, pairs, against: 'background · surface' });
+  }
+  if (c['on-accent']) {
+    const pairs = {};
+    for (const m of ['light', 'dark']) pairs[m] = [contrast(c['on-accent'][m], c.accent[m])];
+    rows.push({ name: 'on-accent', min: 4.5, pairs, against: 'accent' });
+  }
+  return rows;
+}
+
+// ---- Page content --------------------------------------------------------
+
+const SECTIONS = [
+  ['Tokens', [['color', 'Color'], ['contrast', 'Contrast'], ['typography', 'Typography'], ['spacing', 'Spacing'],
+    ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
+  ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
+    ['badge', 'Badge'], ['shortcut-hint', 'Shortcut hint']]],
+  ['Patterns', [['command-palette', 'Command palette']]],
+];
+const sectionHead = (id, title, spec = title) =>
+  `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
+
+function tokenRows(group, viz) {
+  return Object.entries(tokens[group]).map(([n, t]) => `
+    <div class="token-row item" data-item data-copy="${group}.${n}" title="Click or press y to copy ${group}.${n}">
+      <span class="code">${group}.${n}</span><span class="code secondary-text">${t.value}</span>
+      <span>${viz(n, t)}</span><span class="caption secondary-text">${esc(t.use)}</span>
+    </div>`).join('');
+}
+
+function render() {
+  const c = tokens.color;
+  const swatches = Object.entries(c).map(([n, v]) => `
+    <div class="swatch item" data-item data-copy="color.${n}" title="Click or press y to copy color.${n}">
+      <div class="chips"><span style="background: ${v.light}" title="light"></span><span style="background: ${v.dark}" title="dark"></span></div>
+      <div class="text"><span class="code">color.${n}</span>
+        <span class="caption secondary-text mono">${v.light} · ${v.dark}</span>
+        <span class="caption secondary-text">${esc(v.use)}</span></div>
+    </div>`).join('');
+
+  const rows = contrastRows();
+  const failures = rows.reduce((n, r) => n + Object.values(r.pairs).flat().filter((x) => x < r.min).length, 0);
+  const ratio = (x, min) => `<span class="ratio ${x >= min ? 'pass' : 'fail'}">${x.toFixed(2)}${icon(x >= min ? 'check' : 'x')}<span hidden>${x >= min ? 'passes' : 'fails'}</span></span>`;
+  const contrastTable = `
+    <table><thead><tr><th>Color</th><th>Against</th><th>Minimum</th><th>Light</th><th>Dark</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><span class="dot" style="background: var(--color-${r.name})"></span><span class="code">${r.name}</span></td>
+      <td class="secondary-text">${r.against}</td><td class="code">${r.min}:1</td>
+      <td>${r.pairs.light.map((x) => ratio(x, r.min)).join(' ')}</td>
+      <td>${r.pairs.dark.map((x) => ratio(x, r.min)).join(' ')}</td></tr>`).join('')}
+    </tbody></table>`;
+
+  const types = Object.entries(tokens.font.style).map(([n, s]) => `
+    <div class="token-row type-row item" data-item data-copy="font.style.${n}" title="Click or press y to copy font.style.${n}">
+      <span class="code">font.style.${n}</span><span class="code secondary-text">${s.family} ${s.size}/${s['line-height']} ${s.weight}</span>
+      <span style="font: var(--text-${n})">${n === 'code' ? 'git switch -c feature/per-99' : 'Ship the design system'}</span>
+      <span class="caption secondary-text use">${esc(s.use)}</span>
+    </div>`).join('');
+
+  const nav = SECTIONS.map(([group, items]) => `
+    <div class="group caption secondary-text">${group}</div>
+    ${items.map(([id, title]) => `<a class="row nav" href="#${id}" data-section="${id}"><span class="text"><span>${title}</span></span></a>`).join('')}`).join('');
+
+  document.body.innerHTML = `
+<nav class="sidebar" aria-label="Sections">
+  <button class="field search" id="open-palette" aria-label="Search the design system">${icon('search')}
+    <span class="secondary-text" style="flex: 1; text-align: left">Search</span>${kbd('⌘K')}</button>
+  ${nav}
+  <div class="spacer"></div>
+  <div class="settings">
+    <label class="caption secondary-text" for="mode">Appearance</label>
+    <div class="flex"><select class="field" id="mode" style="flex: 1">
+      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+    </select>${kbd('t')}</div>
+    <label class="caption"><input type="checkbox" id="single-keys" ${singleKeys ? 'checked' : ''}>Single-key shortcuts</label>
+  </div>
+</nav>
+<main>
+  <div class="page-head">
+    <div><h1 class="title">${esc(tokens.meta.name)}</h1>
+      <p class="caption secondary-text meta">v${esc(tokens.meta.version)} · rendered from <span class="mono">design/tokens/</span>. The spec is <span class="mono">DESIGN.md</span>.</p></div>
+  </div>
+  <div class="keys caption secondary-text">
+    <span>${kbd('j')}${kbd('k')} move</span><span>${kbd('gg')}${kbd('G')} first, last</span>
+    <span>${kbd('⌃d')}${kbd('⌃u')} half a screen</span><span>${kbd('y')} copy name</span>
+    <span>${kbd('⌘K')}${kbd(':')} search</span><span>${kbd('t')} appearance</span><span>${kbd('esc')} clear</span>
+  </div>
+
+  <section id="color">${sectionHead('color', 'Color')}
+    <div class="card list-card"><div class="swatches">${swatches}</div></div></section>
+
+  <section id="contrast">${sectionHead('contrast', 'Contrast', 'Color')}
+    <div class="card">
+      <p class="flex" style="margin-bottom: var(--space-md)">${failures === 0
+        ? `<span class="badge success">${icon('check')}All pass</span>`
+        : `<span class="badge error">${icon('x')}${failures} failing</span>`}
+        <span class="caption secondary-text">Computed from the tokens. A tint is the color at opacity.tint over surface.</span></p>
+      ${contrastTable}</div></section>
+
+  <section id="typography">${sectionHead('typography', 'Typography')}
+    <div class="card list-card">${types}</div></section>
+
+  <section id="spacing">${sectionHead('spacing', 'Spacing')}
+    <div class="card list-card">${tokenRows('space', (n) => `<div class="viz-bar" style="width: var(--space-${n})"></div>`)}</div></section>
+
+  <section id="radius">${sectionHead('radius', 'Radius')}
+    <div class="card list-card">${tokenRows('radius', (n) => `<div class="viz-box" style="border-radius: var(--radius-${n})"></div>`)}</div></section>
+
+  <section id="size">${sectionHead('size', 'Size')}
+    <div class="card list-card">${tokenRows('size', (n) => `<div class="viz-size" style="height: var(--size-${n})"></div>`)}</div></section>
+
+  <section id="opacity">${sectionHead('opacity', 'Opacity')}
+    <div class="card list-card">${tokenRows('opacity', (n) =>
+      `<div class="viz-opacity" style="background: color-mix(in srgb, var(--color-accent) var(--opacity-${n}-pct), var(--color-surface))"></div>`)}</div></section>
+
+  <section id="button">${sectionHead('button', 'Button')}
+    <div class="card">
+      <p class="caption secondary-text">Variants. Hover, press and tab to them.</p>
+      <div class="flex" style="margin-top: var(--space-sm)">
+        <button class="btn primary">${icon('plus')}New issue${kbd('⌘N')}</button>
+        <button class="btn secondary">${icon('refresh')}Sync${kbd('⌘R')}</button>
+        <button class="btn destructive">Delete branch</button>
+        <button class="btn plain">Show more</button>
+      </div>
+      <p class="caption secondary-text sub">States</p>
+      ${['primary', 'secondary'].map((v) => `<div class="flex" style="margin-bottom: var(--space-sm)">
+        <button class="btn ${v}" tabindex="-1">Default</button><button class="btn ${v} is-hover" tabindex="-1">Hover</button>
+        <button class="btn ${v} is-pressed" tabindex="-1">Pressed</button><button class="btn ${v} is-focus" tabindex="-1">Focus</button>
+        <button class="btn ${v}" disabled>Disabled</button></div>`).join('')}
+      <p class="caption secondary-text sub">Compact, for row actions</p>
+      <div class="flex"><button class="btn secondary compact">Copy branch</button><button class="btn destructive compact">Delete</button></div>
+    </div></section>
+
+  <section id="text-field">${sectionHead('text-field', 'Text field')}
+    <div class="card"><div class="fields">
+      <div class="field-wrap"><span class="caption secondary-text">Search</span>
+        <label class="field search">${icon('search')}<input placeholder="Search or run a command" aria-label="Search">${kbd('/')}</label></div>
+      <div class="field-wrap"><label class="caption secondary-text" for="branch">Branch</label>
+        <span class="field"><input id="branch" class="mono" value="feature/per-99"></span></div>
+      <div class="field-wrap"><label class="caption secondary-text" for="issue-id">Issue ID</label>
+        <span class="field" id="issue-field"><input id="issue-id" class="mono" value="PER-"></span>
+        <span class="caption helper" id="issue-help">Like PER-99.</span></div>
+      <div class="field-wrap"><label class="caption secondary-text" for="team">Team</label>
+        <span class="field disabled"><input id="team" value="Personal" disabled></span></div>
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-md)">Issue ID validates as you type. ${kbd('esc')} leaves a field, so j and k work again.</p>
+    </div></section>
+
+  <section id="card-and-list-row">${sectionHead('card-and-list-row', 'Card and list row')}
+    <div class="card list-card"><div class="headline">My issues</div>
+      ${[
+        ['issue', 'Create a lightweight design system', 'PER-99', 'accent', 'In review'],
+        ['issue', 'Set up the macOS app project', 'PER-98', 'neutral', 'Backlog'],
+        ['done', 'Block commits and pushes to main', 'PER-97', 'success', `${icon('check')}Done`],
+      ].map(([i, title, id, badge, label]) => `
+      <div class="row has-icon item" data-item data-copy="${id}" title="Click or press y to copy ${id}">${icon(i)}
+        <div class="text"><span>${title}</span><span class="caption secondary-text mono">${id}</span></div>
+        <div class="trailing"><span class="actions"><button class="btn secondary compact" tabindex="-1">Open PR</button>
+          <button class="btn secondary compact" tabindex="-1">Copy branch</button></span><span class="badge ${badge}">${label}</span></div>
+      </div>`).join('')}
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">Rows show their actions on hover and when selected with j and k.</p></section>
+
+  <section id="badge">${sectionHead('badge', 'Badge')}
+    <div class="card flex">
+      <span class="badge neutral">Backlog</span><span class="badge accent">In review</span>
+      <span class="badge success">${icon('check')}Passing</span><span class="badge warning">Needs review</span>
+      <span class="badge error">${icon('x')}Failing</span>
+    </div></section>
+
+  <section id="shortcut-hint">${sectionHead('shortcut-hint', 'Shortcut hint')}
+    <div class="card flex">${['⌘K', '⇧⌘C', '⌘↵', 'esc', '/', 'gg', 'G', '⌃d'].map(kbd).join('')}</div></section>
+
+  <section id="command-palette">${sectionHead('command-palette', 'Command palette')}
+    <div class="card flex"><button class="btn secondary" id="open-palette-2">${icon('search')}Open the palette${kbd('⌘K')}</button>
+      <span class="caption secondary-text">It finds every section and token on this page.</span></div></section>
+</main>
+<div class="overlay" id="overlay">
+  <div class="palette" role="dialog" aria-label="Command palette">
+    <div class="query">${icon('search')}<input id="query" placeholder="Search sections and tokens" aria-label="Search" autocomplete="off" spellcheck="false">${kbd('esc')}</div>
+    <div class="results" id="results"></div>
+    <div class="footer caption secondary-text"><span>${kbd('↑↓')} move</span><span>${kbd('↵')} open</span><span>${kbd('esc')} close</span></div>
+  </div>
+</div>`;
+}
+
+render();
+applyMode();
+
+// ---- Selection: j, k, gg, G, ⌃d, ⌃u and y --------------------------------
+
+const items = [...document.querySelectorAll('[data-item]')];
+let selected = -1;
+
+function select(index) {
+  items[selected]?.classList.remove('is-selected');
+  selected = index;
+  const el = items[selected];
+  if (!el) return;
+  el.classList.add('is-selected');
+  el.scrollIntoView({ block: 'nearest' });
+}
+const visible = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+function move(step) {
+  if (selected < 0 || !visible(items[selected])) {
+    const onScreen = items.map((el, i) => [el, i]).filter(([el]) => visible(el));
+    const pick = step > 0 ? onScreen[0] : onScreen.at(-1);
+    select(pick ? pick[1] : 0);
+  } else {
+    select(Math.max(0, Math.min(items.length - 1, selected + step)));
+  }
+}
+function halfScreen(step) {
+  const from = selected >= 0 ? items[selected].getBoundingClientRect().top : 0;
+  const target = from + (step * innerHeight) / 2;
+  const tops = items.map((el) => el.getBoundingClientRect().top);
+  const index = step > 0 ? tops.findIndex((t) => t >= target) : tops.findLastIndex((t) => t <= target);
+  select(index >= 0 ? index : step > 0 ? items.length - 1 : 0);
+}
+
+async function copy(el) {
+  el.querySelector('.copied')?.remove();
+  let badge;
+  try {
+    await navigator.clipboard.writeText(el.dataset.copy);
+    badge = `<span class="badge success copied">${icon('check')}Copied ${esc(el.dataset.copy)}</span>`;
+  } catch {
+    badge = `<span class="badge error copied">${icon('x')}Couldn't copy</span>`;
+  }
+  el.insertAdjacentHTML('beforeend', badge);
+  const shown = el.lastElementChild;
+  setTimeout(() => shown.remove(), 1500);
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('button, input, select, a, label')) return;
+  const el = e.target.closest('[data-item]');
+  if (!el) return;
+  select(items.indexOf(el));
+  copy(el);
+});
+
+// ---- Command palette -----------------------------------------------------
+
+const overlay = document.getElementById('overlay');
+const query = document.getElementById('query');
+const results = document.getElementById('results');
+let entries = [];
+let active = 0;
+let returnFocus = null;
+
+const goTo = (id) => document.getElementById(id).scrollIntoView({ block: 'start' });
+const ACTIONS = () => [
+  { group: 'Actions', icon: 'action', label: 'Change appearance', detail: modeChoice, hint: 't', run: cycleMode },
+  { group: 'Actions', icon: 'action', label: `Turn single-key shortcuts ${singleKeys ? 'off' : 'on'}`, run: () => setSingleKeys(!singleKeys) },
+  ...(selected >= 0 ? [{ group: 'Actions', icon: 'action', label: `Copy ${items[selected].dataset.copy}`, hint: 'y', run: () => copy(items[selected]) }] : []),
+];
+const SECTION_ENTRIES = SECTIONS.flatMap(([, list]) => list.map(([id, title]) =>
+  ({ group: 'Sections', icon: 'hash', label: title, run: () => goTo(id) })));
+const TOKEN_ENTRIES = items.filter((el) => el.closest('#card-and-list-row') === null).map((el) => ({
+  group: 'Tokens', icon: 'token', label: el.dataset.copy,
+  detail: el.querySelector('.code.secondary-text, .mono.secondary-text')?.textContent ?? '',
+  run: () => { select(items.indexOf(el)); el.scrollIntoView({ block: 'center' }); },
+}));
+
+function fuzzy(q, text) {
+  const t = text.toLowerCase();
+  const hits = [];
+  let score = 0;
+  let j = 0;
+  for (let i = 0; i < t.length && j < q.length; i++) {
+    if (t[i] !== q[j]) continue;
+    score += (hits.at(-1) === i - 1 ? 3 : 1) + (i === 0 || /[\s.\-/]/.test(t[i - 1]) ? 2 : 0);
+    hits.push(i);
+    j++;
+  }
+  return j === q.length ? { score: score - t.length / 100, hits } : null;
+}
+function highlight(text, hits) {
+  const set = new Set(hits);
+  return [...text].map((ch, i) => (set.has(i) ? `<span class="match">${esc(ch)}</span>` : esc(ch))).join('');
+}
+
+function search() {
+  const q = query.value.toLowerCase().replace(/\s+/g, '');
+  const all = [...ACTIONS(), ...SECTION_ENTRIES, ...TOKEN_ENTRIES];
+  if (!q) {
+    entries = [...ACTIONS(), ...SECTION_ENTRIES].map((e) => ({ ...e, hits: [] }));
+  } else {
+    entries = all.map((e) => ({ ...e, ...fuzzy(q, e.label.toLowerCase()) }))
+      .filter((e) => e.hits)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 40);
+  }
+  active = 0;
+  drawResults();
+}
+function drawResults() {
+  if (entries.length === 0) {
+    results.innerHTML = `<p class="empty caption secondary-text">Nothing matches “${esc(query.value)}”. Try a token name, such as accent or space.</p>`;
+    return;
+  }
+  let html = '';
+  let group = '';
+  entries.forEach((e, i) => {
+    if (e.group !== group) { group = e.group; html += `<div class="group-head caption secondary-text">${group}</div>`; }
+    const trailing = i === active ? kbd('↵') : e.hint ? kbd(e.hint) : '';
+    html += `<div class="row${i === active ? ' is-selected' : ''}" data-index="${i}">${icon(e.icon)}
+      <div class="text"><span>${highlight(e.label, e.hits)}</span></div>
+      <div class="trailing">${e.detail ? `<span class="caption secondary-text mono">${esc(e.detail)}</span>` : ''}${trailing}</div></div>`;
+  });
+  results.innerHTML = html;
+  results.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
+}
+function openPalette() {
+  returnFocus = document.activeElement;
+  overlay.classList.add('open');
+  query.value = '';
+  search();
+  query.focus();
+}
+function closePalette() {
+  overlay.classList.remove('open');
+  if (returnFocus && returnFocus !== document.body) returnFocus.focus();
+}
+function runActive() {
+  const entry = entries[active];
+  if (!entry) return;
+  closePalette();
+  entry.run();
+}
+
+query.addEventListener('input', search);
+results.addEventListener('mousemove', (e) => {
+  const row = e.target.closest('[data-index]');
+  if (row && Number(row.dataset.index) !== active) { active = Number(row.dataset.index); drawResults(); }
+});
+results.addEventListener('click', (e) => { if (e.target.closest('[data-index]')) runActive(); });
+overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closePalette(); });
+document.getElementById('open-palette').addEventListener('click', openPalette);
+document.getElementById('open-palette-2').addEventListener('click', openPalette);
+
+function paletteKey(e) {
+  const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
+  const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
+  if (down || up) {
+    e.preventDefault();
+    if (entries.length) { active = (active + (down ? 1 : -1) + entries.length) % entries.length; drawResults(); }
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    runActive();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    closePalette();
+  }
+}
+
+// ---- Settings controls ---------------------------------------------------
+
+function setSingleKeys(on) {
+  singleKeys = on;
+  localStorage.setItem('nexus-design.single-keys', on ? 'on' : 'off');
+  document.getElementById('single-keys').checked = on;
+}
+document.getElementById('mode').addEventListener('change', (e) => setMode(e.target.value));
+document.getElementById('single-keys').addEventListener('change', (e) => setSingleKeys(e.target.checked));
+
+// Validate the issue ID as it's typed.
+const issueInput = document.getElementById('issue-id');
+function validateIssue() {
+  const ok = /^[A-Z][A-Z0-9]*-\d+$/.test(issueInput.value);
+  document.getElementById('issue-field').classList.toggle('error', !ok);
+  const help = document.getElementById('issue-help');
+  help.classList.toggle('error-text', !ok);
+  help.classList.toggle('secondary-text', ok);
+  help.textContent = ok ? 'Looks right.' : 'Add the issue number, such as PER-99.';
+}
+issueInput.addEventListener('input', validateIssue);
+validateIssue();
+
+// Mark the section in view in the sidebar.
+const navRows = new Map([...document.querySelectorAll('.nav')].map((a) => [a.dataset.section, a]));
+const observer = new IntersectionObserver((list) => {
+  for (const entry of list) {
+    if (!entry.isIntersecting) continue;
+    navRows.forEach((a) => a.classList.remove('is-current'));
+    navRows.get(entry.target.id)?.classList.add('is-current');
+  }
+}, { rootMargin: '0px 0px -75% 0px' });
+document.querySelectorAll('main section').forEach((s) => observer.observe(s));
+
+// ---- Keyboard ------------------------------------------------------------
+
+let gPressedAt = 0;
+document.addEventListener('keydown', (e) => {
+  if (overlay.classList.contains('open')) { paletteKey(e); return; }
+
+  const command = e.metaKey || e.ctrlKey;
+  if (command && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openPalette();
+    return;
+  }
+
+  // Insert mode: a text field has focus, so keys type. esc leaves the field.
+  if (e.target.matches?.('input:not([type="checkbox"]), textarea, select')) {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+
+  // Normal mode.
+  if (e.ctrlKey && !e.metaKey && (e.key === 'd' || e.key === 'u')) {
+    e.preventDefault();
+    halfScreen(e.key === 'd' ? 1 : -1);
+    return;
+  }
+  if (command || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    move(e.key === 'ArrowDown' ? 1 : -1);
+    return;
+  }
+  if (e.key === 'Escape') { select(-1); return; }
+  if (!singleKeys) return;
+
+  if (e.key === 'g') {
+    if (Date.now() - gPressedAt < 1000) { select(0); gPressedAt = 0; } else { gPressedAt = Date.now(); }
+    return;
+  }
+  const keys = {
+    j: () => move(1),
+    k: () => move(-1),
+    G: () => select(items.length - 1),
+    y: () => selected >= 0 && copy(items[selected]),
+    ':': openPalette,
+    '/': openPalette,
+    t: cycleMode,
+  };
+  if (!keys[e.key]) return;
+  e.preventDefault();
+  keys[e.key]();
+});
+</script>
+</body>
+</html>

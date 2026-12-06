@@ -1,0 +1,41 @@
+{
+  "version": "2025.10",
+  "name": "Nexus design system",
+  "description": "Resolves the Nexus tokens for light or dark mode. Pass the input { \"appearance\": \"light\" } or { \"appearance\": \"dark\" }.",
+  "sets": {
+    "base": {
+      "description": "Tokens shared by both modes.",
+      "sources": [
+        {
+          "$ref": "base.tokens.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "appearance": {
+      "description": "Light or dark mode. Apps follow the system appearance.",
+      "contexts": {
+        "light": [
+          {
+            "$ref": "light.tokens.json"
+          }
+        ],
+        "dark": [
+          {
+            "$ref": "dark.tokens.json"
+          }
+        ]
+      },
+      "default": "dark"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/appearance"
+    }
+  ]
+}
