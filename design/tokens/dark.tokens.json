@@ -45,8 +45,8 @@
     "text-secondary": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.6275, 0.6235, 0.6863],
-        "hex": "#A09FAF"
+        "components": [0.6431, 0.6392, 0.702],
+        "hex": "#A4A3B3"
       },
       "$description": "Supporting text: subtitles, captions, placeholders, metadata."
     },
@@ -85,8 +85,8 @@
     "error": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.949, 0.4392, 0.4196],
-        "hex": "#F2706B"
+        "components": [0.9961, 0.4863, 0.4471],
+        "hex": "#FE7C72"
       },
       "$description": "Failed, broken, destructive actions."
     }

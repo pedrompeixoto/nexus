@@ -10,13 +10,17 @@
   browsers block a page opened straight from disk from reading the tokens.
 -->
 <style>
+/* Layout of this page only. It isn't part of the design system, so it isn't in the tokens. */
+:root { --page-sidebar: 248px; --page-max-width: 1120px; --page-column-min: 240px; --page-name-column: 160px;
+  --page-value-column: 88px; --page-type-column: 136px; --page-palette-top: 12vh; --page-results-height: 50vh;
+  --page-floating-shadow: 0 16px 48px rgb(0 0 0 / 0.28); }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-padding-top: var(--space-xl); }
 html[data-mode="light"] { color-scheme: light; }
 html[data-mode="dark"] { color-scheme: dark; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body { background: var(--color-background); color: var(--color-text-primary); font: var(--text-body);
-  -webkit-font-smoothing: antialiased; display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+  -webkit-font-smoothing: antialiased; display: grid; grid-template-columns: var(--page-sidebar) minmax(0, 1fr); min-height: 100vh; }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; color: inherit; }
 
@@ -39,7 +43,7 @@ button, input, select { font: inherit; color: inherit; }
 input[type="checkbox"] { accent-color: var(--color-accent); }
 
 /* Main */
-main { padding: var(--space-2xl); max-width: 1120px; width: 100%; }
+main { padding: var(--space-2xl); min-width: 0; width: 100%; max-width: var(--page-max-width); margin-inline: auto; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-lg); }
 .page-head .meta { margin-top: var(--space-xs); }
 .keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); margin-top: var(--space-lg); }
@@ -63,44 +67,42 @@ section { margin-top: var(--space-2xl); }
 .value { display: inline-flex; align-items: center; gap: var(--space-xs); height: var(--size-badge); padding: 0 var(--space-xs);
   border-radius: var(--radius-sm); background: var(--color-background); border: var(--size-border) solid var(--color-border);
   font: var(--text-code); color: var(--color-text-secondary); white-space: nowrap; cursor: copy; }
-.value .icon { width: 12px; height: 12px; }
+.value .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .value:hover { border-color: var(--color-border-strong); color: var(--color-text-primary); }
 .value:hover .icon { color: var(--color-accent); }
 .values { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: var(--space-xs) 0; }
 .copied { position: absolute; right: var(--space-md); top: 50%; transform: translateY(-50%); }
 
 /* Color */
-.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-xs); }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--page-column-min), 1fr)); gap: var(--space-xs); }
 .swatch { display: flex; gap: var(--space-md); padding: var(--space-sm); }
-.chips { display: flex; flex: none; align-self: flex-start; border-radius: var(--radius-md); overflow: hidden; border: var(--size-border) solid var(--color-border); }
-.chips span { width: 28px; height: 48px; }
+.chips { display: flex; flex: none; border-radius: var(--radius-md); overflow: hidden; border: var(--size-border) solid var(--color-border); }
+.chips span { width: var(--size-control); }
 .swatch .text { display: flex; flex-direction: column; min-width: 0; }
 
 /* Token rows */
-.token-row { display: grid; grid-template-columns: 160px 88px 88px minmax(0, 1fr); align-items: center; gap: var(--space-md);
+.token-row { display: grid; grid-template-columns: var(--page-name-column) var(--page-value-column) var(--page-value-column) minmax(0, 1fr); align-items: center; gap: var(--space-md);
   min-height: var(--size-row); padding: var(--space-sm) var(--space-md); }
 .token-row + .token-row::before, .row + .row::before { content: ""; position: absolute; top: 0; right: var(--space-md);
   left: var(--space-md); border-top: var(--size-border) solid var(--color-border); }
 .row.has-icon + .row.has-icon::before { left: calc(var(--space-md) * 2 + var(--size-icon)); }
 .token-row.is-selected::before, .token-row.is-selected + .token-row::before, .token-row:hover::before, .token-row:hover + .token-row::before,
 .row.is-selected::before, .row.is-selected + .row::before, .row:hover::before, .row:hover + .row::before { display: none; }
-.type-row { grid-template-columns: 160px 136px minmax(0, 1fr); }
+.type-row { grid-template-columns: var(--page-name-column) var(--page-type-column) minmax(0, 1fr); }
 .type-row .use { grid-column: 3; }
-.viz-bar { height: var(--space-sm); background: var(--color-accent); border-radius: var(--radius-sm); }
-.viz-box { width: 32px; height: 32px; background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); }
-.viz-size { width: 64px; background: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent);
-  border: var(--size-border) solid var(--color-accent); border-radius: var(--radius-sm); }
-.viz-opacity { width: 32px; height: 32px; border-radius: var(--radius-sm); border: var(--size-border) solid var(--color-border); }
+.viz-bar { height: var(--space-sm); max-width: 100%; background: var(--color-accent); border-radius: var(--radius-sm); }
+.viz-box { width: var(--size-control); height: var(--size-control); background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); }
+.viz-opacity { width: var(--size-control); height: var(--size-control); border-radius: var(--radius-sm); border: var(--size-border) solid var(--color-border); }
 
 /* Contrast */
 table { width: 100%; border-collapse: collapse; font: var(--text-caption); }
 th { text-align: left; font-weight: 400; color: var(--color-text-secondary); padding: var(--space-xs) var(--space-md); }
 td { padding: var(--space-sm) var(--space-md); border-top: var(--size-border) solid var(--color-border); }
 .ratio { display: inline-flex; align-items: center; gap: var(--space-xs); font: var(--text-code); }
-.ratio .icon { width: 12px; height: 12px; }
+.ratio .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .ratio.pass .icon { color: var(--color-success); }
 .ratio.fail { color: var(--color-error); }
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: var(--radius-full); vertical-align: middle;
+.dot { display: inline-block; width: var(--size-icon-sm); height: var(--size-icon-sm); border-radius: var(--radius-full); vertical-align: middle;
   margin-right: var(--space-sm); border: var(--size-border) solid var(--color-border); }
 
 /* Button */
@@ -115,11 +117,12 @@ td { padding: var(--space-sm) var(--space-md); border-top: var(--size-border) so
 .btn.destructive { color: var(--color-error); }
 .btn.plain { color: var(--color-accent); }
 .btn:disabled { opacity: var(--opacity-disabled); cursor: default; }
+.btn.icon-only { width: var(--size-control); padding: 0; justify-content: center; }
 .btn.compact { height: var(--size-badge); padding: 0 var(--space-sm); font: var(--text-caption); font-weight: 600; }
-:focus-visible, .is-focus { outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: 2px; }
+:focus-visible, .is-focus { outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: var(--size-focus-gap); }
 
 /* Text field */
-.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-md); }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--page-column-min), 1fr)); gap: var(--space-md); }
 .field-wrap { display: flex; flex-direction: column; gap: var(--space-xs); }
 .field { display: flex; align-items: center; gap: var(--space-sm); height: var(--size-control); padding: 0 var(--space-md);
   background: var(--color-surface); border: var(--size-border) solid var(--color-border-strong); border-radius: var(--radius-md); }
@@ -128,7 +131,7 @@ td { padding: var(--space-sm) var(--space-md); border-top: var(--size-border) so
 .field input { flex: 1; min-width: 0; border: none; background: none; outline: none; font: var(--text-body); }
 .field input.mono { font: var(--text-code); }
 .field input::placeholder { color: var(--color-text-secondary); }
-.field:focus-within { border-color: var(--color-accent); outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: 2px; }
+.field:focus-within { border-color: var(--color-accent); outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: var(--size-focus-gap); }
 .field.error { border-color: var(--color-error); }
 .field.disabled { opacity: var(--opacity-disabled); }
 .helper.error-text { color: var(--color-error); }
@@ -151,7 +154,7 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 /* Badge */
 .badge { display: inline-flex; align-items: center; gap: var(--space-xs); height: var(--size-badge); padding: 0 var(--space-sm);
   border-radius: var(--radius-full); font: var(--text-caption); font-weight: 600; white-space: nowrap; }
-.badge .icon { width: 12px; height: 12px; }
+.badge .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .badge.neutral { background: var(--color-border); color: var(--color-text-secondary); }
 .badge.accent { color: var(--color-accent); }
 .badge.success { color: var(--color-success); }
@@ -167,14 +170,15 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 /* Command palette */
 .overlay { position: fixed; inset: 0; display: none; }
 .overlay.open { display: block; }
-.palette { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); width: 560px; max-width: calc(100vw - var(--space-2xl));
-  background: var(--color-surface); border: var(--size-border) solid var(--color-border); border-radius: var(--radius-lg);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.28); overflow: hidden; }
+/* A web page has no platform floating shadow, so the page supplies one. */
+.palette { position: absolute; top: var(--page-palette-top); left: 50%; transform: translateX(-50%); width: var(--size-palette);
+  max-width: calc(100vw - var(--space-2xl)); background: var(--color-surface); border: var(--size-border) solid var(--color-border);
+  border-radius: var(--radius-lg); box-shadow: var(--page-floating-shadow); overflow: hidden; }
 .palette .query { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md) var(--space-lg);
   border-bottom: var(--size-border) solid var(--color-border); }
 .palette .query .icon { color: var(--color-text-secondary); }
 .palette .query input { flex: 1; border: none; background: none; outline: none; font: var(--text-headline); font-weight: 400; }
-.palette .results { max-height: 50vh; overflow: auto; padding: 0 var(--space-xs) var(--space-xs); }
+.palette .results { max-height: var(--page-results-height); overflow: auto; padding: 0 var(--space-xs) var(--space-xs); }
 .palette .group-head { padding: var(--space-sm) var(--space-md) var(--space-xs); }
 .palette .row { border-radius: var(--radius-md); cursor: pointer; }
 .palette .row::before { display: none; }
@@ -207,6 +211,9 @@ const ICONS = {
   hash: '<path d="M6.5 2.5l-1.5 11M11.5 2.5l-1.5 11M3 6h10.5M2.5 10h10.5"/>',
   token: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5"/>',
+  system: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/>',
+  light: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>',
+  dark: '<path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/>',
   action: '<path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -351,8 +358,13 @@ const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyMode() {
   const mode = modeChoice === 'system' ? (systemDark.matches ? 'dark' : 'light') : modeChoice;
   document.documentElement.dataset.mode = mode;
-  const select = document.getElementById('mode');
-  if (select) select.value = modeChoice;
+  // The appearance button shows the current choice: system, light or dark.
+  const button = document.getElementById('mode');
+  if (!button) return;
+  const name = modeChoice[0].toUpperCase() + modeChoice.slice(1);
+  button.innerHTML = icon(modeChoice);
+  button.setAttribute('aria-label', `Appearance: ${name}`);
+  button.title = `Appearance: ${name} (t)`;
 }
 function setMode(choice) {
   modeChoice = choice;
@@ -379,29 +391,49 @@ const over = (top, bottom, alpha) => '#' + channels(top)
   .map((c, i) => Math.round((c * alpha + channels(bottom)[i] * (1 - alpha)) * 255).toString(16).padStart(2, '0'))
   .join('');
 
-function contrastRows() {
-  const c = tokens.color;
-  const tint = tokens.opacity.tint.value;
-  const rows = [];
-  for (const name of ['text-primary', 'text-secondary', 'accent', 'success', 'warning', 'error']) {
-    if (!c[name]) continue;
-    const pairs = {};
-    for (const m of ['light', 'dark']) {
-      pairs[m] = [c.background[m], c.surface[m], over(c[name][m], c.surface[m], tint)].map((bg) => contrast(c[name][m], bg));
-    }
-    rows.push({ name, min: 4.5, pairs, against: 'background · surface · own tint' });
+// Every pair of a color and a fill that DESIGN.md › Color says to check, in one mode.
+function contrastChecks(mode) {
+  const c = Object.fromEntries(Object.entries(tokens.color).map(([n, v]) => [n, v[mode]]));
+  const { hover, pressed, tint } = Object.fromEntries(Object.entries(tokens.opacity).map(([n, t]) => [n, t.value]));
+  const text = ['text-primary', 'text-secondary', 'accent', 'success', 'warning', 'error'].filter((n) => c[n]);
+  const checks = [];
+  const check = (name, min, against, fill) => checks.push({ name, min, against, ratio: contrast(c[name], fill) });
+  for (const base of ['background', 'surface']) {
+    const selected = over(c.accent, c[base], tint);
+    const fills = {
+      [base]: c[base],
+      [`selected row on ${base}`]: selected,
+      [`hovered row on ${base}`]: over(c['text-primary'], c[base], hover),
+      [`pressed row on ${base}`]: over(c['text-primary'], c[base], pressed),
+      [`pressed selected row on ${base}`]: over(c['text-primary'], selected, pressed),
+    };
+    for (const name of text) for (const [against, fill] of Object.entries(fills)) check(name, 4.5, against, fill);
+    for (const name of ['accent', 'error'].filter((n) => c[n])) check(name, 4.5, `own pressed overlay on ${base}`, over(c[name], c[base], pressed));
+    if (c['border-strong']) check('border-strong', 3, base, c[base]);
   }
-  if (c['border-strong']) {
-    const pairs = {};
-    for (const m of ['light', 'dark']) pairs[m] = [c.background[m], c.surface[m]].map((bg) => contrast(c['border-strong'][m], bg));
-    rows.push({ name: 'border-strong', min: 3, pairs, against: 'background · surface' });
-  }
+  for (const name of ['accent', 'success', 'warning', 'error'].filter((n) => c[n])) check(name, 4.5, 'own badge fill', over(c[name], c.surface, tint));
+  if (c['text-secondary'] && c.border) check('text-secondary', 4.5, 'neutral badge fill', c.border);
   if (c['on-accent']) {
-    const pairs = {};
-    for (const m of ['light', 'dark']) pairs[m] = [contrast(c['on-accent'][m], c.accent[m])];
-    rows.push({ name: 'on-accent', min: 4.5, pairs, against: 'accent' });
+    for (const [against, alpha] of [['accent', 0], ['hovered accent', hover], ['pressed accent', pressed]]) {
+      check('on-accent', 4.5, against, over(c['on-accent'], c.accent, alpha));
+    }
   }
-  return rows;
+  return checks;
+}
+
+// One row per color, with its lowest ratio and its failing pairs in each mode.
+function contrastRows() {
+  const checks = { light: contrastChecks('light'), dark: contrastChecks('dark') };
+  return [...new Set(checks.light.map((x) => x.name))].map((name) => {
+    const row = { name };
+    for (const m of ['light', 'dark']) {
+      const list = checks[m].filter((x) => x.name === name);
+      row.min = list[0].min;
+      row.pairs = list.length;
+      row[m] = { lowest: list.reduce((a, b) => (b.ratio < a.ratio ? b : a)), failing: list.filter((x) => x.ratio < x.min) };
+    }
+    return row;
+  });
 }
 
 // ---- Page content --------------------------------------------------------
@@ -444,14 +476,14 @@ function render() {
     </div>`).join('');
 
   const rows = contrastRows();
-  const failures = rows.reduce((n, r) => n + Object.values(r.pairs).flat().filter((x) => x < r.min).length, 0);
+  const failures = rows.reduce((n, r) => n + r.light.failing.length + r.dark.failing.length, 0);
   const ratio = (x, min) => `<span class="ratio ${x >= min ? 'pass' : 'fail'}">${x.toFixed(2)}${icon(x >= min ? 'check' : 'x')}<span hidden>${x >= min ? 'passes' : 'fails'}</span></span>`;
+  const lowest = ({ lowest: l, failing }) => `${ratio(l.ratio, l.min)}
+    <span class="secondary-text">on ${l.against}${failing.length > 1 ? `, and ${failing.length - 1} more failing` : ''}</span>`;
   const contrastTable = `
-    <table><thead><tr><th>Color</th><th>Against</th><th>Minimum</th><th>Light</th><th>Dark</th></tr></thead><tbody>
+    <table><thead><tr><th>Color</th><th>Pairs</th><th>Minimum</th><th>Lowest in light</th><th>Lowest in dark</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td><span class="dot" style="background: var(--color-${r.name})"></span><span class="code">${r.name}</span></td>
-      <td class="secondary-text">${r.against}</td><td class="code">${r.min}:1</td>
-      <td>${r.pairs.light.map((x) => ratio(x, r.min)).join(' ')}</td>
-      <td>${r.pairs.dark.map((x) => ratio(x, r.min)).join(' ')}</td></tr>`).join('')}
+      <td class="code">${r.pairs}</td><td class="code">${r.min}:1</td><td>${lowest(r.light)}</td><td>${lowest(r.dark)}</td></tr>`).join('')}
     </tbody></table>`;
 
   // A text style's value is the CSS font shorthand, such as 600 20px/28px system-ui, sans-serif.
@@ -476,17 +508,14 @@ function render() {
   ${nav}
   <div class="spacer"></div>
   <div class="settings">
-    <label class="caption secondary-text" for="mode">Appearance</label>
-    <div class="flex"><select class="field" id="mode" style="flex: 1">
-      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-    </select>${kbd('t')}</div>
     <label class="caption"><input type="checkbox" id="single-keys" ${singleKeys ? 'checked' : ''}>Single-key shortcuts</label>
   </div>
 </nav>
 <main>
   <div class="page-head">
     <div><h1 class="title">${esc(tokens.meta.name)}</h1>
-      <p class="caption secondary-text meta">v${esc(tokens.meta.version)} · rendered from <span class="mono">design/tokens/</span>. The spec is <span class="mono">DESIGN.md</span>.</p></div>
+      <p class="caption secondary-text meta mono">v${esc(tokens.meta.version)}</p></div>
+    <button class="btn secondary icon-only" id="mode"></button>
   </div>
   <div class="keys caption secondary-text">
     <span>${kbd('j')}${kbd('k')} move</span><span>${kbd('gg')}${kbd('G')} first, last</span>
@@ -502,7 +531,7 @@ function render() {
       <p class="flex" style="margin-bottom: var(--space-md)">${failures === 0
         ? `<span class="badge success">${icon('check')}All pass</span>`
         : `<span class="badge error">${icon('x')}${failures} failing</span>`}
-        <span class="caption secondary-text">Computed from the tokens. A tint is the color at opacity.tint over surface.</span></p>
+        <span class="caption secondary-text">Computed from the tokens, for every fill DESIGN.md puts each color on. Rows show the lowest ratio in each mode.</span></p>
       ${contrastTable}</div></section>
 
   <section id="typography">${sectionHead('typography', 'Typography')}
@@ -515,7 +544,7 @@ function render() {
     <div class="card list-card">${tokenRows('radius', (n) => `<div class="viz-box" style="border-radius: var(--radius-${n})"></div>`)}</div></section>
 
   <section id="size">${sectionHead('size', 'Size')}
-    <div class="card list-card">${tokenRows('size', (n) => `<div class="viz-size" style="height: var(--size-${n})"></div>`)}</div></section>
+    <div class="card list-card">${tokenRows('size', (n) => `<div class="viz-bar" style="width: var(--size-${n})"></div>`)}</div></section>
 
   <section id="opacity">${sectionHead('opacity', 'Opacity')}
     <div class="card list-card">${tokenRows('opacity', (n) =>
@@ -636,7 +665,6 @@ function copyValue(el) {
 }
 
 async function copy(el, text = el.dataset.copy) {
-  el.querySelector('.copied')?.remove();
   let badge;
   try {
     await navigator.clipboard.writeText(text);
@@ -644,6 +672,8 @@ async function copy(el, text = el.dataset.copy) {
   } catch {
     badge = `<span class="badge error copied">${icon('x')}Couldn't copy</span>`;
   }
+  // Remove the last badge only now: two copies started together both wait for the write above.
+  el.querySelector('.copied')?.remove();
   el.insertAdjacentHTML('beforeend', badge);
   const shown = el.lastElementChild;
   setTimeout(() => shown.remove(), 1500);
@@ -667,7 +697,7 @@ let entries = [];
 let active = 0;
 let returnFocus = null;
 
-const goTo = (id) => document.getElementById(id).scrollIntoView({ block: 'start' });
+const goTo = (id) => { chosen = document.getElementById(id); chosen.scrollIntoView({ block: 'start' }); };
 const ACTIONS = () => [
   { group: 'Actions', icon: 'action', label: 'Change appearance', detail: modeChoice, hint: 't', run: cycleMode },
   { group: 'Actions', icon: 'action', label: `Turn single-key shortcuts ${singleKeys ? 'off' : 'on'}`, run: () => setSingleKeys(!singleKeys) },
@@ -783,7 +813,7 @@ function setSingleKeys(on) {
   localStorage.setItem('nexus-design.single-keys', on ? 'on' : 'off');
   document.getElementById('single-keys').checked = on;
 }
-document.getElementById('mode').addEventListener('change', (e) => setMode(e.target.value));
+document.getElementById('mode').addEventListener('click', cycleMode);
 document.getElementById('single-keys').addEventListener('change', (e) => setSingleKeys(e.target.checked));
 
 // Validate the issue ID as it's typed.
@@ -799,16 +829,23 @@ function validateIssue() {
 issueInput.addEventListener('input', validateIssue);
 validateIssue();
 
-// Mark the section in view in the sidebar.
+// Mark the section in view in the sidebar: the last one whose top is in the top quarter of the
+// window. The last sections are too short to scroll that far, so at the bottom of the page the
+// current one is the section last picked in the sidebar or palette, if it's in view, or else the last.
+const sections = [...document.querySelectorAll('main section')];
 const navRows = new Map([...document.querySelectorAll('.nav')].map((a) => [a.dataset.section, a]));
-const observer = new IntersectionObserver((list) => {
-  for (const entry of list) {
-    if (!entry.isIntersecting) continue;
-    navRows.forEach((a) => a.classList.remove('is-current'));
-    navRows.get(entry.target.id)?.classList.add('is-current');
-  }
-}, { rootMargin: '0px 0px -75% 0px' });
-document.querySelectorAll('main section').forEach((s) => observer.observe(s));
+let chosen = null;
+function markCurrent() {
+  const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+  const current = atBottom
+    ? (chosen && visible(chosen) ? chosen : sections.at(-1))
+    : sections.filter((s) => s.getBoundingClientRect().top <= innerHeight / 4).at(-1) ?? sections[0];
+  navRows.forEach((a, id) => a.classList.toggle('is-current', id === current.id));
+}
+navRows.forEach((a, id) => a.addEventListener('click', () => { chosen = document.getElementById(id); markCurrent(); }));
+addEventListener('scroll', markCurrent, { passive: true });
+addEventListener('resize', markCurrent);
+markCurrent();
 
 // ---- Keyboard ------------------------------------------------------------
 

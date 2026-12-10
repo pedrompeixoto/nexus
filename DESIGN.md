@@ -13,7 +13,8 @@ can implement it, on any platform and in any UI framework. It has three parts:
   token and component from the token files, in light and dark mode, with the
   contrast ratios computed from them. Open it with `design/serve.sh`. It shows
   the system; it isn't a spec, so when it and this file disagree, this file
-  wins.
+  wins. Its own layout, such as the sidebar and column widths, isn't part of
+  the system: those values are page variables at the top of its stylesheet.
 
 Read this whole file before building or changing any UI.
 
@@ -169,19 +170,29 @@ since that's where Nexus is used most, then check light mode.
 | `color.border` | `#E3E3EB` | `#26262F` | Dividers and card outlines. Decorative only. |
 | `color.border-strong` | `#8B8A9B` | `#686779` | Outlines of interactive controls, such as text fields and secondary buttons. Meets 3:1. |
 | `color.text-primary` | `#16151C` | `#EAEAF0` | Body text, titles and icons. |
-| `color.text-secondary` | `#5F5E72` | `#A09FAF` | Supporting text: subtitles, captions, placeholders, metadata. |
-| `color.accent` | `#6A3FE0` | `#B09CFF` | Primary actions, links, selection and focus. Use sparingly. |
+| `color.text-secondary` | `#58576B` | `#A4A3B3` | Supporting text: subtitles, captions, placeholders, metadata. |
+| `color.accent` | `#6433D4` | `#B09CFF` | Primary actions, links, selection and focus. Use sparingly. |
 | `color.on-accent` | `#FFFFFF` | `#160E33` | Text and icons on an accent fill. |
-| `color.success` | `#1E7A3C` | `#4CC17A` | Completed, passing, healthy. |
-| `color.warning` | `#875A00` | `#E0A93B` | Needs attention, but nothing is broken. |
-| `color.error` | `#C62B2B` | `#F2706B` | Failed, broken, destructive actions. |
+| `color.success` | `#006729` | `#4CC17A` | Completed, passing, healthy. |
+| `color.warning` | `#785100` | `#E0A93B` | Needs attention, but nothing is broken. |
+| `color.error` | `#B21417` | `#FE7C72` | Failed, broken, destructive actions. |
 
-Contrast is checked in both modes. Text, accent and status colors reach at
-least 4.5:1 on `background`, on `surface`, and on their own tint (the color at
-`opacity.tint` over `surface`). `border-strong` reaches 3:1 on both
-backgrounds. `border` is decorative and isn't held to a ratio. The Contrast
-section of the design page computes every one of these ratios from the token
-files.
+Contrast is checked in both modes, on every fill this file puts text on:
+
+- Text, accent and status colors reach at least 4.5:1 on `background` and
+  `surface`, and on each of them under a selected row, a hovered or pressed
+  row, and a pressed selected row. Each also reaches 4.5:1 on its own
+  [badge](#badge) fill.
+- `accent` and `error` reach 4.5:1 on their own pressed overlay, as the
+  labels of plain and destructive buttons.
+- `on-accent` reaches 4.5:1 on `accent`, hovered and pressed.
+- `text-secondary` reaches 4.5:1 on `border`, as the neutral badge.
+- `border-strong` reaches 3:1 on `background` and `surface`. `border` is
+  decorative and isn't held to a ratio.
+
+The Contrast section of the design page computes every one of these ratios
+from the token files. When a new component puts text on a new fill, add the
+pair to it.
 
 ### Typography
 
@@ -232,17 +243,20 @@ these sizes with it instead of fixing them.
 | `size.control` | 28 | Height of buttons and text fields. |
 | `size.row` | 32 | Minimum height of a list row. |
 | `size.badge` | 18 | Height of a badge and a shortcut hint. |
-| `size.icon` | 16 | Inline icons in buttons, rows and badges. |
+| `size.icon` | 16 | Inline icons in buttons, rows and text fields. |
+| `size.icon-sm` | 12 | Icons in badges and other elements of `size.badge` height. |
 | `size.border` | 1 | Width of every border and divider. |
-| `size.focus-ring` | 2 | Width of the focus ring, drawn outside the component with a 2-point gap. |
+| `size.focus-ring` | 2 | Width of the focus ring, drawn outside the component, `size.focus-gap` away from it. |
+| `size.focus-gap` | 2 | Gap between a component and its focus ring. |
+| `size.palette` | 560 | Width of the command palette. |
 
 ### Opacity
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `opacity.hover` | 0.08 | Overlay of the component's content color on hover. |
-| `opacity.pressed` | 0.16 | Overlay of the component's content color while pressed. |
-| `opacity.tint` | 0.12 | Fill of a color at low strength, such as badge backgrounds and selected rows. |
+| `opacity.hover` | 0.06 | Overlay of the component's content color on hover. |
+| `opacity.pressed` | 0.1 | Overlay of the component's content color while pressed. |
+| `opacity.tint` | 0.1 | Fill of a color at low strength, such as badge backgrounds and selected rows. |
 | `opacity.disabled` | 0.4 | Opacity of a whole disabled component. |
 
 ## States
@@ -253,7 +267,7 @@ Every interactive component handles these states the same way:
 | --- | --- |
 | Hover | Overlay the component's content color at `opacity.hover`. Skip on touch-only platforms. |
 | Pressed | Overlay the component's content color at `opacity.pressed`. |
-| Focus | A `size.focus-ring` ring in `color.accent`, outside the component, following its radius, with a 2-point gap. Show it for keyboard focus; the platform's own focus ring is fine where it has one. |
+| Focus | A `size.focus-ring` ring in `color.accent`, outside the component, following its radius, `size.focus-gap` away from it. Show it for keyboard focus; the platform's own focus ring is fine where it has one. |
 | Disabled | The whole component at `opacity.disabled`. No hover or pressed state, and it can't take focus. |
 
 The content color is the text color of the component: `color.on-accent` for a
@@ -285,6 +299,13 @@ native control styled with tokens.
 **Compact size**, for row actions only: height `size.badge`, horizontal
 padding `space.sm`, label `font.style.caption` at weight 600. Any variant
 except primary.
+
+**Icon only**, for a toolbar control whose icon is clear on its own, such as
+switching the appearance: `size.control` wide and high, with the `size.icon`
+icon centered and no padding. Any variant except primary. It has no visible
+label, so give it an accessible name and a tooltip with the action and its
+shortcut, such as "Appearance: Dark (t)". Prefer a labeled button whenever
+there's room.
 
 Write labels as verbs that say what happens: "Create issue", not "OK".
 
@@ -358,15 +379,19 @@ at the end with an ellipsis. Don't wrap them.
 | Horizontal padding | `space.sm` |
 | Radius | `radius.full` |
 | Label | `font.style.caption`, weight 600 |
-| Icon (optional) | `size.icon`, `space.xs` from the label |
+| Icon (optional) | `size.icon-sm`, `space.xs` from the label |
 
 | Variant | Fill | Label |
 | --- | --- | --- |
 | Neutral | `color.border` | `color.text-secondary` |
-| Accent | `color.accent` at `opacity.tint` | `color.accent` |
-| Success | `color.success` at `opacity.tint` | `color.success` |
-| Warning | `color.warning` at `opacity.tint` | `color.warning` |
-| Error | `color.error` at `opacity.tint` | `color.error` |
+| Accent | `color.accent` at `opacity.tint` over `color.surface` | `color.accent` |
+| Success | `color.success` at `opacity.tint` over `color.surface` | `color.success` |
+| Warning | `color.warning` at `opacity.tint` over `color.surface` | `color.warning` |
+| Error | `color.error` at `opacity.tint` over `color.surface` | `color.error` |
+
+The tinted fills are opaque: mix the color over `color.surface` and draw the
+result, so a badge looks the same on any background, including a selected
+row.
 
 Badges show status or counts. They aren't buttons. Keep labels to one or two
 words, such as "Done" or "In review".
@@ -406,7 +431,7 @@ anywhere, or with : when no text field has focus.
 
 | Part | Spec |
 | --- | --- |
-| Panel | `color.surface`, `size.border` `color.border`, `radius.lg`, width 560, centered near the top of the window, with the platform's standard floating shadow |
+| Panel | `color.surface`, `size.border` `color.border`, `radius.lg`, width `size.palette`, centered near the top of the window, with the platform's standard floating shadow |
 | Query | `font.style.headline` at weight 400, with a search icon and an `esc` hint; `space.lg` side padding; `size.border` `color.border` below |
 | Groups | `font.style.caption` `color.text-secondary` heading, then list rows without dividers |
 | Rows | List rows. The selected row uses the selected state and shows a `↵` hint; action rows show their shortcut |

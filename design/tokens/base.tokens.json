@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.0.0"
+      "version": "2.1.0"
     }
   },
   "font": {
@@ -206,7 +206,14 @@
         "value": 16,
         "unit": "px"
       },
-      "$description": "Inline icons in buttons, rows and badges."
+      "$description": "Inline icons in buttons, rows and text fields."
+    },
+    "icon-sm": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Icons in badges and other elements of size.badge height."
     },
     "border": {
       "$value": {
@@ -220,21 +227,35 @@
         "value": 2,
         "unit": "px"
       },
-      "$description": "Width of the focus ring, drawn outside the component with a 2-point gap."
+      "$description": "Width of the focus ring, drawn outside the component, size.focus-gap away from it."
+    },
+    "focus-gap": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Gap between a component and its focus ring."
+    },
+    "palette": {
+      "$value": {
+        "value": 560,
+        "unit": "px"
+      },
+      "$description": "Width of the command palette."
     }
   },
   "opacity": {
     "$type": "number",
     "hover": {
-      "$value": 0.08,
+      "$value": 0.06,
       "$description": "Overlay of the component's content color on hover."
     },
     "pressed": {
-      "$value": 0.16,
+      "$value": 0.1,
       "$description": "Overlay of the component's content color while pressed."
     },
     "tint": {
-      "$value": 0.12,
+      "$value": 0.1,
       "$description": "Fill of a color at low strength, such as badge backgrounds and selected rows."
     },
     "disabled": {

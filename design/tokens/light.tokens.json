@@ -45,16 +45,16 @@
     "text-secondary": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.3725, 0.3686, 0.4471],
-        "hex": "#5F5E72"
+        "components": [0.3451, 0.3412, 0.4196],
+        "hex": "#58576B"
       },
       "$description": "Supporting text: subtitles, captions, placeholders, metadata."
     },
     "accent": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.4157, 0.2471, 0.8784],
-        "hex": "#6A3FE0"
+        "components": [0.3922, 0.2, 0.8314],
+        "hex": "#6433D4"
       },
       "$description": "Primary actions, links, selection and focus. Use sparingly."
     },
@@ -69,24 +69,24 @@
     "success": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.1176, 0.4784, 0.2353],
-        "hex": "#1E7A3C"
+        "components": [0.0, 0.4039, 0.1608],
+        "hex": "#006729"
       },
       "$description": "Completed, passing, healthy."
     },
     "warning": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.5294, 0.3529, 0.0],
-        "hex": "#875A00"
+        "components": [0.4706, 0.3176, 0.0],
+        "hex": "#785100"
       },
       "$description": "Needs attention, but nothing is broken."
     },
     "error": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.7765, 0.1686, 0.1686],
-        "hex": "#C62B2B"
+        "components": [0.698, 0.0784, 0.0902],
+        "hex": "#B21417"
       },
       "$description": "Failed, broken, destructive actions."
     }
