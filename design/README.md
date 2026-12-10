@@ -24,9 +24,12 @@ and its [resolver module](https://www.designtokens.org/tr/2025.10/resolver/)
 From anywhere in the repo:
 
 ```sh
-design/serve.sh          # http://localhost:8000
-design/serve.sh 8080     # use another port
+mise run design          # http://localhost:8000
+mise run design 8080     # use another port
 ```
+
+Without mise, run `design/serve.sh` (or `design/serve.sh 8080`) from the repo
+root.
 
 It opens the page in your default browser. Press Ctrl-C to stop it. It needs
 `python3`, which comes with Xcode's command line tools.

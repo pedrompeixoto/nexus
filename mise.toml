@@ -1,0 +1,11 @@
+# mise (https://mise.jdx.dev) runs this project's tasks. List them with
+# `mise tasks`; run one with `mise run <task>`.
+
+[tasks.setup]
+description = "Turn on the project's git hooks"
+run = "git config core.hooksPath .githooks"
+
+[tasks.design]
+description = "Serve the design system page and open it"
+usage = 'arg "[port]" default="8000" help="Port to serve on"'
+run = 'design/serve.sh "$usage_port"'

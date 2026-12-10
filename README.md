@@ -4,11 +4,16 @@ My development hub to help me centralize and control my workflow
 
 ## Setup
 
-Turn on the project's git hooks once per clone:
+The project's tasks run with [mise](https://mise.jdx.dev). Install it
+(`brew install mise`), then once per clone trust the project's `mise.toml` and
+turn on the git hooks:
 
 ```sh
-git config core.hooksPath .githooks
+mise trust
+mise run setup    # runs: git config core.hooksPath .githooks
 ```
+
+`mise tasks` lists every task.
 
 This replaces any global `core.hooksPath`, and hooks in `.git/hooks` stop
 running.
