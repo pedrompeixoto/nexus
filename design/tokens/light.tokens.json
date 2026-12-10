@@ -1,0 +1,94 @@
+{
+  "$description": "Nexus colors for light mode. Picked by the appearance modifier in nexus.resolver.json.",
+  "color": {
+    "$type": "color",
+    "background": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9647, 0.9608, 0.9804],
+        "hex": "#F6F5FA"
+      },
+      "$description": "Window and page background."
+    },
+    "surface": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 1.0, 1.0],
+        "hex": "#FFFFFF"
+      },
+      "$description": "Cards, text fields, sheets and anything raised above the background."
+    },
+    "border": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8902, 0.8902, 0.9216],
+        "hex": "#E3E3EB"
+      },
+      "$description": "Dividers and card outlines. Decorative only."
+    },
+    "border-strong": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5451, 0.5412, 0.6078],
+        "hex": "#8B8A9B"
+      },
+      "$description": "Outlines of interactive controls, such as text fields and secondary buttons. Meets 3:1."
+    },
+    "text-primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0863, 0.0824, 0.1098],
+        "hex": "#16151C"
+      },
+      "$description": "Body text, titles and icons."
+    },
+    "text-secondary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.3451, 0.3412, 0.4196],
+        "hex": "#58576B"
+      },
+      "$description": "Supporting text: subtitles, captions, placeholders, metadata."
+    },
+    "accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.3922, 0.2, 0.8314],
+        "hex": "#6433D4"
+      },
+      "$description": "Primary actions, links, selection and focus. Use sparingly."
+    },
+    "on-accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 1.0, 1.0],
+        "hex": "#FFFFFF"
+      },
+      "$description": "Text and icons on an accent fill."
+    },
+    "success": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0, 0.4039, 0.1608],
+        "hex": "#006729"
+      },
+      "$description": "Completed, passing, healthy."
+    },
+    "warning": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.4706, 0.3176, 0.0],
+        "hex": "#785100"
+      },
+      "$description": "Needs attention, but nothing is broken."
+    },
+    "error": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.698, 0.0784, 0.0902],
+        "hex": "#B21417"
+      },
+      "$description": "Failed, broken, destructive actions."
+    }
+  }
+}

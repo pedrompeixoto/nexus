@@ -1,0 +1,266 @@
+{
+  "$description": "Nexus design tokens that don't change between light and dark mode. The spec is DESIGN.md.",
+  "$extensions": {
+    "nexus": {
+      "name": "Nexus design system",
+      "version": "2.1.0"
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "ui": {
+        "$value": ["system-ui", "sans-serif"],
+        "$description": "The platform's default UI font: SF Pro on Apple platforms, Segoe UI on Windows, system-ui on the web."
+      },
+      "mono": {
+        "$value": ["ui-monospace", "monospace"],
+        "$description": "The platform's default monospace font: SF Mono on Apple platforms, Cascadia Mono on Windows, ui-monospace on the web."
+      }
+    },
+    "style": {
+      "$type": "typography",
+      "title": {
+        "$value": {
+          "fontFamily": "{font.family.ui}",
+          "fontSize": {
+            "value": 20,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          },
+          "lineHeight": 1.4
+        },
+        "$description": "Screen and window titles. At most one per screen. Line height 28."
+      },
+      "headline": {
+        "$value": {
+          "fontFamily": "{font.family.ui}",
+          "fontSize": {
+            "value": 14,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          },
+          "lineHeight": 1.4286
+        },
+        "$description": "Section and card headings. Line height 20."
+      },
+      "body": {
+        "$value": {
+          "fontFamily": "{font.family.ui}",
+          "fontSize": {
+            "value": 13,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          },
+          "lineHeight": 1.3846
+        },
+        "$description": "Default text, buttons and inputs. Line height 18."
+      },
+      "caption": {
+        "$value": {
+          "fontFamily": "{font.family.ui}",
+          "fontSize": {
+            "value": 12,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          },
+          "lineHeight": 1.3333
+        },
+        "$description": "Labels, metadata, helper text and badges. Line height 16."
+      },
+      "code": {
+        "$value": {
+          "fontFamily": "{font.family.mono}",
+          "fontSize": {
+            "value": 12,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          },
+          "lineHeight": 1.5
+        },
+        "$description": "Code, IDs, branch names, file paths, commands and shortcut hints. Line height 18."
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "xs": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Between tightly related items, such as an icon and its label."
+    },
+    "sm": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Inside compact components and between items in a group."
+    },
+    "md": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Default padding inside controls and between list items."
+    },
+    "lg": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Padding inside cards and between components."
+    },
+    "xl": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "Between sections."
+    },
+    "2xl": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "Screen margins and between major regions."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "sm": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Small elements inside other components, such as shortcut hints and code chips."
+    },
+    "md": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Buttons, text fields and list row highlights."
+    },
+    "lg": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "Cards, sheets, panels and the command palette."
+    },
+    "full": {
+      "$value": {
+        "value": 9999,
+        "unit": "px"
+      },
+      "$description": "Pills: badges and avatars."
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "control": {
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      },
+      "$description": "Height of buttons and text fields."
+    },
+    "row": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "Minimum height of a list row."
+    },
+    "badge": {
+      "$value": {
+        "value": 18,
+        "unit": "px"
+      },
+      "$description": "Height of a badge and a shortcut hint."
+    },
+    "icon": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Inline icons in buttons, rows and text fields."
+    },
+    "icon-sm": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Icons in badges and other elements of size.badge height."
+    },
+    "border": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "$description": "Width of every border and divider."
+    },
+    "focus-ring": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Width of the focus ring, drawn outside the component, size.focus-gap away from it."
+    },
+    "focus-gap": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Gap between a component and its focus ring."
+    },
+    "palette": {
+      "$value": {
+        "value": 560,
+        "unit": "px"
+      },
+      "$description": "Width of the command palette."
+    }
+  },
+  "opacity": {
+    "$type": "number",
+    "hover": {
+      "$value": 0.06,
+      "$description": "Overlay of the component's content color on hover."
+    },
+    "pressed": {
+      "$value": 0.1,
+      "$description": "Overlay of the component's content color while pressed."
+    },
+    "tint": {
+      "$value": 0.1,
+      "$description": "Fill of a color at low strength, such as badge backgrounds and selected rows."
+    },
+    "disabled": {
+      "$value": 0.4,
+      "$description": "Opacity of a whole disabled component."
+    }
+  }
+}

@@ -1,0 +1,485 @@
+# Nexus design system
+
+A small design system for Nexus, a developer's daily work hub. Any Nexus app
+can implement it, on any platform and in any UI framework. It has three parts:
+
+- **This file**: the spec. Principles, usability rules, tokens, components and
+  patterns.
+- **[`design/tokens/`](design/tokens/)**: the same tokens in the
+  [W3C Design Tokens format](https://www.designtokens.org/) (DTCG 2025.10),
+  for apps and tools to read. They're the source of truth for values. See
+  [Token files](#token-files).
+- **[`design/index.html`](design/index.html)**: a page that renders every
+  token and component from the token files, in light and dark mode, with the
+  contrast ratios computed from them. Open it with `design/serve.sh`. It shows
+  the system; it isn't a spec, so when it and this file disagree, this file
+  wins. Its own layout, such as the sidebar and column widths, isn't part of
+  the system: those values are page variables at the top of its stylesheet.
+
+Read this whole file before building or changing any UI.
+
+## Principles
+
+In order of priority. When two conflict, the higher one wins.
+
+1. **Usability first: fewest actions.** Nexus is used all day for real work.
+   Every screen and action should take as few steps as possible to reach and
+   finish. If a choice makes something faster to use but less pretty, choose
+   faster.
+2. **Keyboard first.** Everything can be done without the mouse. Every common
+   action has a shortcut, and the shortcut is shown next to the action.
+3. **Native first.** Use the platform's own controls, fonts and behaviors
+   (menus, pickers, sheets, standard shortcuts). Tokens set their color, type
+   and spacing; they don't replace them with custom widgets.
+4. **Dense and calm.** A tool for developers: show a lot on one screen with
+   compact controls and clear hierarchy. Keep surfaces neutral and use the
+   accent only for the primary action, selection and focus.
+5. **Technical and precise.** Monospace for anything a developer might type or
+   copy: IDs, branches, paths, commands, counts and shortcuts.
+6. **Flat.** Borders and spacing separate content, not shadows. Only floating
+   panels, such as the command palette and menus, get a shadow.
+7. **Accessible.** Text meets WCAG AA contrast in both modes, focus is always
+   visible, and color never carries meaning alone.
+8. **Tokens only.** Every color, size and spacing value comes from a token.
+
+## Usability
+
+These rules put principles 1 and 2 into practice. Check every screen against
+them.
+
+- **Two actions to anything.** From anywhere, any screen, item or action is at
+  most two actions away: open the [command palette](#command-palette) and pick
+  it, or press its shortcut.
+- **Act in place.** Change things where they're shown. Rows reveal their
+  actions on hover or keyboard focus; fields edit inline. Don't open a new
+  screen to change one value.
+- **Undo, don't confirm.** Make actions undoable and offer undo right after
+  them, instead of asking "Are you sure?". Confirm only what can't be undone.
+- **Prefill everything.** Fill forms from context: the current project,
+  branch, selection or clipboard. Remember the last choice.
+- **Keep the place.** Going back returns to the same scroll position,
+  selection and filters.
+- **Instant feedback.** Respond to every action within 100 ms. Update the UI
+  before the server confirms, and roll back with a message if it fails. Show
+  progress for anything over a second.
+- **No dead ends.** An empty or error state says what happened and offers the
+  next action as a button.
+- **Show shortcuts.** Put the [shortcut hint](#shortcut-hint) next to the
+  action, in buttons, menus, palette rows and tooltips, so shortcuts can be
+  learned while working.
+
+### Keyboard conventions
+
+Use these shortcuts for these meanings in every Nexus app. ⌘ means Command on
+Apple platforms and Ctrl elsewhere; ⌃ means Control everywhere. Both columns
+work: the vim keys are extra ways to do the same thing.
+
+| Shortcut | Vim key | Action |
+| --- | --- | --- |
+| ⌘K | : | Open the command palette |
+| / | / | Focus the search or filter on the current screen |
+| ⌘1 – ⌘9 | | Go to the sidebar's first to ninth item |
+| ↑ ↓ | k j | Move the selection in a list |
+| | gg G | Select the first or last item in a list |
+| | ⌃u ⌃d | Move the selection half a screen up or down |
+| ↵ | l | Open the selected item |
+| esc | h | Go back one level |
+| ⌘↵ | | Submit the current form |
+| ⌘N | | Create a new item of the current kind |
+| ⌘R | | Refresh or sync |
+| ⌘Z | u | Undo the last action |
+| ⇧⌘C | y | Copy the selected item's ID, branch or link |
+| ⌘, | | Open settings |
+
+The platform's own standard shortcuts (copy, paste, quit, close window) keep
+their usual meaning. Single-key shortcuts, such as R to reply or S to snooze,
+are fine in lists and detail views, but only work while no text field has
+focus.
+
+#### Vim keys
+
+The vim keys follow vim's modes, so they never get in the way of typing:
+
+- **Normal mode** is any time no text field has focus. The vim keys work
+  here, and a list replaces the platform's type-to-select with them: use / to
+  filter instead.
+- **Insert mode** is any time a text field has focus. Keys type text. esc
+  leaves the field and returns focus to where it was before, so j and k work
+  again; a second esc goes back one level.
+- **Lists under a text field**, such as the command palette's results, move
+  with ↑ ↓ or ⌃p ⌃n, since j and k type into the field.
+- **Sequences** such as gg must be typed within one second, or they're
+  dropped.
+- **Reserved keys:** h j k l g G u y : / mean only what the table says.
+  Don't use them for other single-key shortcuts.
+- **Turning them off:** settings has a switch for single-key shortcuts, on by
+  default. Turning it off disables every single-key shortcut, vim keys
+  included, for people whose speech input or other assistive tools send
+  letters as keystrokes.
+
+## Tokens
+
+Token names are written `group.name`, such as `color.text-primary` or
+`space.md`. Each platform turns them into its own naming style, keeping the
+same words:
+
+| Platform | Example |
+| --- | --- |
+| CSS | `var(--color-text-primary)`, `var(--space-md)` |
+| Swift | `Color.textPrimary`, `Spacing.md` |
+| Kotlin | `NexusColors.textPrimary`, `Spacing.md` |
+
+Sizes in this file are points. The token files write them in `px`, as the
+format requires, and each platform reads that as its own unit: pt on Apple
+platforms, px in CSS, dp on Android.
+
+### Token files
+
+The tokens follow the W3C Design Tokens Community Group format, version
+2025.10, so standard tools can read them, such as Style Dictionary to generate
+Swift or CSS.
+
+| File | Holds |
+| --- | --- |
+| [`nexus.resolver.json`](design/tokens/nexus.resolver.json) | The entry point. Lists the files in order and picks light or dark with its `appearance` modifier (`light` or `dark`). |
+| [`base.tokens.json`](design/tokens/base.tokens.json) | Everything the same in both modes: typography, spacing, radius, size and opacity, plus the system's version. |
+| [`light.tokens.json`](design/tokens/light.tokens.json) | The colors for light mode. |
+| [`dark.tokens.json`](design/tokens/dark.tokens.json) | The colors for dark mode. |
+
+Read the tokens through the resolver, with the input `{ "appearance": "dark" }`
+or `{ "appearance": "light" }`. Both color files define the same tokens.
+
+- Each token has a `$value`, a `$type` (set once on its group) and a
+  `$description` that matches the Use column in this file.
+- Colors are sRGB, with a `hex` value that matches the tables here.
+- Text styles are `typography` tokens. Their `fontFamily` points to a family
+  token, such as `{font.family.ui}`. The format stores line height as a
+  multiple of the size, so the title's 28 is `1.4` × 20. Round the result to
+  a whole point.
+
+### Color
+
+Every color has a light and a dark value. Apps follow the system appearance
+and switch between them automatically. Design and review in dark mode first,
+since that's where Nexus is used most, then check light mode.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `color.background` | `#F6F5FA` | `#0E0D13` | Window and page background. |
+| `color.surface` | `#FFFFFF` | `#17171E` | Cards, text fields, sheets and anything raised above the background. |
+| `color.border` | `#E3E3EB` | `#26262F` | Dividers and card outlines. Decorative only. |
+| `color.border-strong` | `#8B8A9B` | `#686779` | Outlines of interactive controls, such as text fields and secondary buttons. Meets 3:1. |
+| `color.text-primary` | `#16151C` | `#EAEAF0` | Body text, titles and icons. |
+| `color.text-secondary` | `#58576B` | `#A4A3B3` | Supporting text: subtitles, captions, placeholders, metadata. |
+| `color.accent` | `#6433D4` | `#B09CFF` | Primary actions, links, selection and focus. Use sparingly. |
+| `color.on-accent` | `#FFFFFF` | `#160E33` | Text and icons on an accent fill. |
+| `color.success` | `#006729` | `#4CC17A` | Completed, passing, healthy. |
+| `color.warning` | `#785100` | `#E0A93B` | Needs attention, but nothing is broken. |
+| `color.error` | `#B21417` | `#FE7C72` | Failed, broken, destructive actions. |
+
+Contrast is checked in both modes, on every fill this file puts text on:
+
+- Text, accent and status colors reach at least 4.5:1 on `background` and
+  `surface`, and on each of them under a selected row, a hovered or pressed
+  row, and a pressed selected row. Each also reaches 4.5:1 on its own
+  [badge](#badge) fill.
+- `accent` and `error` reach 4.5:1 on their own pressed overlay, as the
+  labels of plain and destructive buttons.
+- `on-accent` reaches 4.5:1 on `accent`, hovered and pressed.
+- `text-secondary` reaches 4.5:1 on `border`, as the neutral badge.
+- `border-strong` reaches 3:1 on `background` and `surface`. `border` is
+  decorative and isn't held to a ratio.
+
+The Contrast section of the design page computes every one of these ratios
+from the token files. When a new component puts text on a new fill, add the
+pair to it.
+
+### Typography
+
+Two font families, both taken from the platform:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `font.family.ui` | `system-ui` | The platform's default UI font: SF Pro on Apple platforms, Segoe UI on Windows, `system-ui` on the web. |
+| `font.family.mono` | `ui-monospace` | The platform's default monospace font: SF Mono on Apple platforms, Cascadia Mono on Windows, `ui-monospace` on the web. |
+
+Five text styles. Use only these.
+
+| Token | Family | Size | Line height | Weight | Use |
+| --- | --- | --- | --- | --- | --- |
+| `font.style.title` | ui | 20 | 28 | 600 | Screen and window titles. At most one per screen. |
+| `font.style.headline` | ui | 14 | 20 | 600 | Section and card headings. |
+| `font.style.body` | ui | 13 | 18 | 400 | Default text, buttons and inputs. |
+| `font.style.caption` | ui | 12 | 16 | 400 | Labels, metadata, helper text and badges. |
+| `font.style.code` | mono | 12 | 18 | 400 | Code, IDs, branch names, file paths, commands and shortcut hints. |
+
+Where the platform lets users scale text (Dynamic Type, browser zoom), scale
+these sizes with it instead of fixing them.
+
+### Spacing
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `space.xs` | 4 | Between tightly related items, such as an icon and its label. |
+| `space.sm` | 8 | Inside compact components and between items in a group. |
+| `space.md` | 12 | Default padding inside controls and between list items. |
+| `space.lg` | 16 | Padding inside cards and between components. |
+| `space.xl` | 24 | Between sections. |
+| `space.2xl` | 32 | Screen margins and between major regions. |
+
+### Radius
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `radius.sm` | 4 | Small elements inside other components, such as shortcut hints and code chips. |
+| `radius.md` | 6 | Buttons, text fields and list row highlights. |
+| `radius.lg` | 10 | Cards, sheets, panels and the command palette. |
+| `radius.full` | 9999 | Pills: badges and avatars. |
+
+### Size
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `size.control` | 28 | Height of buttons and text fields. |
+| `size.row` | 32 | Minimum height of a list row. |
+| `size.badge` | 18 | Height of a badge and a shortcut hint. |
+| `size.icon` | 16 | Inline icons in buttons, rows and text fields. |
+| `size.icon-sm` | 12 | Icons in badges and other elements of `size.badge` height. |
+| `size.border` | 1 | Width of every border and divider. |
+| `size.focus-ring` | 2 | Width of the focus ring, drawn outside the component, `size.focus-gap` away from it. |
+| `size.focus-gap` | 2 | Gap between a component and its focus ring. |
+| `size.palette` | 560 | Width of the command palette. |
+
+### Opacity
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `opacity.hover` | 0.06 | Overlay of the component's content color on hover. |
+| `opacity.pressed` | 0.1 | Overlay of the component's content color while pressed. |
+| `opacity.tint` | 0.1 | Fill of a color at low strength, such as badge backgrounds and selected rows. |
+| `opacity.disabled` | 0.4 | Opacity of a whole disabled component. |
+
+## States
+
+Every interactive component handles these states the same way:
+
+| State | Treatment |
+| --- | --- |
+| Hover | Overlay the component's content color at `opacity.hover`. Skip on touch-only platforms. |
+| Pressed | Overlay the component's content color at `opacity.pressed`. |
+| Focus | A `size.focus-ring` ring in `color.accent`, outside the component, following its radius, `size.focus-gap` away from it. Show it for keyboard focus; the platform's own focus ring is fine where it has one. |
+| Disabled | The whole component at `opacity.disabled`. No hover or pressed state, and it can't take focus. |
+
+The content color is the text color of the component: `color.on-accent` for a
+primary button, `color.text-primary` for a secondary button or list row.
+
+## Components
+
+These are the only custom components. For anything else, use the platform's
+native control styled with tokens.
+
+### Button
+
+| Part | Spec |
+| --- | --- |
+| Height | `size.control` |
+| Horizontal padding | `space.md` |
+| Radius | `radius.md` |
+| Label | `font.style.body`, weight 600 |
+| Icon (optional) | `size.icon`, `space.xs` from the label |
+| Shortcut hint (optional) | After the label, `space.xs` from it |
+
+| Variant | Fill | Border | Label | When |
+| --- | --- | --- | --- | --- |
+| Primary | `color.accent` | none | `color.on-accent` | The main action on a screen or dialog. At most one per view. |
+| Secondary | `color.surface` | `size.border` `color.border-strong` | `color.text-primary` | Every other action. |
+| Destructive | `color.surface` | `size.border` `color.border-strong` | `color.error` | Deleting or discarding. Offer undo; confirm only if it can't be undone. |
+| Plain | none | none | `color.accent` | Low-emphasis actions inline with content, such as "Show more". |
+
+**Compact size**, for row actions only: height `size.badge`, horizontal
+padding `space.sm`, label `font.style.caption` at weight 600. Any variant
+except primary.
+
+**Icon only**, for a toolbar control whose icon is clear on its own, such as
+switching the appearance: `size.control` wide and high, with the `size.icon`
+icon centered and no padding. Any variant except primary. It has no visible
+label, so give it an accessible name and a tooltip with the action and its
+shortcut, such as "Appearance: Dark (t)". Prefer a labeled button whenever
+there's room.
+
+Write labels as verbs that say what happens: "Create issue", not "OK".
+
+### Text field
+
+| Part | Spec |
+| --- | --- |
+| Height | `size.control` (single line) |
+| Horizontal padding | `space.md` |
+| Radius | `radius.md` |
+| Fill | `color.surface` |
+| Border | `size.border` `color.border-strong` |
+| Text | `font.style.body`, `color.text-primary`; `font.style.code` for IDs, branches and paths |
+| Placeholder | `font.style.body`, `color.text-secondary` |
+| Label | `font.style.caption`, `color.text-secondary`, `space.xs` above the field |
+| Helper or error text | `font.style.caption`, `space.xs` below the field |
+| Leading icon (search) | `size.icon`, `color.text-secondary`, `space.sm` from the edge |
+| Shortcut hint (search) | Inside the field, `space.xs` from the trailing edge |
+
+| State | Change |
+| --- | --- |
+| Focus | Border becomes `color.accent`, plus the focus ring. |
+| Error | Border becomes `color.error`. Helper text becomes `color.error` and says how to fix it. |
+| Disabled | `opacity.disabled`. |
+
+Always give a field a visible label, except a search field with a search icon.
+Don't rely on the placeholder as the label. Validate as the user types, not
+only on submit.
+
+### Card
+
+| Part | Spec |
+| --- | --- |
+| Fill | `color.surface` |
+| Border | `size.border` `color.border` |
+| Radius | `radius.lg` |
+| Padding | `space.lg` |
+| Heading (optional) | `font.style.headline`, `color.text-primary`, `space.sm` above the content |
+| Gap between cards | `space.md` |
+
+Cards group related content. Don't put a card inside a card. A card that
+holds a list drops its padding on the list's sides, so rows reach its edges.
+
+### List row
+
+| Part | Spec |
+| --- | --- |
+| Min height | `size.row` |
+| Padding | `space.md` horizontal, `space.sm` vertical |
+| Leading icon (optional) | `size.icon`, `color.text-secondary`, `space.md` from the text |
+| Title | `font.style.body`, `color.text-primary` |
+| Subtitle (optional) | `font.style.caption`, `color.text-secondary`; monospace for IDs |
+| Trailing (optional) | A badge, caption text, shortcut hint or disclosure chevron, `space.sm` from the text |
+| Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus |
+| Divider | `size.border` `color.border` between rows, starting at the text, not the icon |
+
+| State | Change |
+| --- | --- |
+| Hover, pressed | The standard overlays, filling the row with `radius.md`. |
+| Selected | Fill of `color.accent` at `opacity.tint`, with `radius.md`. Text colors stay the same. |
+
+Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
+the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
+at the end with an ellipsis. Don't wrap them.
+
+### Badge
+
+| Part | Spec |
+| --- | --- |
+| Height | `size.badge` |
+| Horizontal padding | `space.sm` |
+| Radius | `radius.full` |
+| Label | `font.style.caption`, weight 600 |
+| Icon (optional) | `size.icon-sm`, `space.xs` from the label |
+
+| Variant | Fill | Label |
+| --- | --- | --- |
+| Neutral | `color.border` | `color.text-secondary` |
+| Accent | `color.accent` at `opacity.tint` over `color.surface` | `color.accent` |
+| Success | `color.success` at `opacity.tint` over `color.surface` | `color.success` |
+| Warning | `color.warning` at `opacity.tint` over `color.surface` | `color.warning` |
+| Error | `color.error` at `opacity.tint` over `color.surface` | `color.error` |
+
+The tinted fills are opaque: mix the color over `color.surface` and draw the
+result, so a badge looks the same on any background, including a selected
+row.
+
+Badges show status or counts. They aren't buttons. Keep labels to one or two
+words, such as "Done" or "In review".
+
+### Shortcut hint
+
+Shows the keyboard shortcut for an action.
+
+| Part | Spec |
+| --- | --- |
+| Height and min width | `size.badge` |
+| Horizontal padding | `space.xs` |
+| Radius | `radius.sm` |
+| Fill | `color.background` |
+| Border | `size.border` `color.border` |
+| Label | `font.style.code`, `color.text-secondary` |
+
+Write a whole shortcut in one hint, with modifier symbols and no spaces or
+plus signs: `⇧⌘C`, not `⇧ + ⌘ + C`. Use the symbols ⌘ ⌥ ⌃ ⇧ ↵ ↑ ↓ and short
+lowercase names for other keys: `esc`, `tab`, `space`. Write letters in
+lowercase, and a capital letter for Shift with a letter, as vim does: `G`, not
+`⇧g`. Write a sequence as it's typed: `gg`. Inside a primary button the hint
+has no fill or border and uses `color.on-accent`.
+
+Show one hint per action: its shortcut from the first column of
+[Keyboard conventions](#keyboard-conventions), or its vim key when that column
+is empty, such as `gg`.
+
+## Patterns
+
+Patterns combine components. They aren't new components.
+
+### Command palette
+
+The fastest way to anything. Every app has one, opened with ⌘K from
+anywhere, or with : when no text field has focus.
+
+| Part | Spec |
+| --- | --- |
+| Panel | `color.surface`, `size.border` `color.border`, `radius.lg`, width `size.palette`, centered near the top of the window, with the platform's standard floating shadow |
+| Query | `font.style.headline` at weight 400, with a search icon and an `esc` hint; `space.lg` side padding; `size.border` `color.border` below |
+| Groups | `font.style.caption` `color.text-secondary` heading, then list rows without dividers |
+| Rows | List rows. The selected row uses the selected state and shows a `↵` hint; action rows show their shortcut |
+| Footer | `font.style.caption` `color.text-secondary` with hints for the palette's keys |
+
+- It finds screens, items (issues, pull requests, branches) and actions. Type
+  to filter with fuzzy matching, and highlight the matched characters in
+  `color.accent`.
+- With an empty query, it lists recent items and the current screen's actions.
+- The first result is selected, so ↵ always does something. ↑ ↓ or ⌃p ⌃n
+  move, tab shows actions for the selected item, and esc closes the palette
+  in one press, without first leaving the query field.
+- Every action in the app is in the palette, with its shortcut shown.
+
+## Rules
+
+Do:
+
+- Take every color, size, spacing, radius and opacity from a token.
+- Give every common action a shortcut from the conventions above, and show it.
+- Put every action in the command palette.
+- Use the platform's native control when it has one, styled with tokens.
+- Support light and dark mode on every screen, by switching tokens, never by
+  checking the mode in view code.
+- Pair status colors with a word or icon, so meaning doesn't depend on color.
+- Keep motion short (150 ms or less) and turn it off when the system's reduce
+  motion setting is on.
+
+Don't:
+
+- Add a step, click or screen that a default, prefill or inline action could
+  remove.
+- Ask "Are you sure?" for something that can be undone.
+- Hardcode a color, font size or spacing value, even one that matches a token.
+- Add a new color, text style or spacing step for one screen. If a screen needs
+  something the system lacks, change the design system first.
+- Use the accent color for decoration or large areas.
+- Use shadows anywhere but floating panels, or gradients or custom fonts
+  anywhere.
+- Use `color.border` for a control's outline. Controls need `color.border-strong`.
+
+## Changing the design system
+
+1. Change the token files in `design/tokens/`. A new or changed color goes in
+   both `light.tokens.json` and `dark.tokens.json`.
+2. Update the matching tables in this file in the same change.
+3. Open the design page with `design/serve.sh` and check the change in both
+   modes. For a color, the Contrast section must still say "All pass".
+4. Bump the version in `base.tokens.json` (`$extensions.nexus.version`): major
+   for a removed or renamed token, minor for a new token, patch for a changed
+   value.
