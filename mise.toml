@@ -9,3 +9,19 @@ run = "git config core.hooksPath .githooks"
 description = "Serve the design system page and open it"
 usage = 'arg "[port]" default="8000" help="Port to serve on"'
 run = 'design/serve.sh "$usage_port"'
+
+[tasks."macos:build"]
+description = "Build the macOS app (Debug) into apps/macos/build"
+dir = "apps/macos"
+run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build build"
+
+[tasks."macos:run"]
+description = "Build the macOS app and launch it"
+depends = ["macos:build"]
+dir = "apps/macos"
+run = "open build/Build/Products/Debug/Nexus.app"
+
+[tasks."macos:open"]
+description = "Open the macOS app project in Xcode"
+dir = "apps/macos"
+run = "open Nexus.xcodeproj"

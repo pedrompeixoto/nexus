@@ -2,6 +2,16 @@
 
 My development hub to help me centralize and control my workflow
 
+## Apps
+
+Each app lives in its own folder under `apps/`.
+
+| App | Folder | Stack |
+|---|---|---|
+| Nexus for macOS | [`apps/macos`](apps/macos) | SwiftUI, Swift 6, macOS 27+ |
+
+To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
+
 ## Setup
 
 The project's tasks run with [mise](https://mise.jdx.dev). Install it
