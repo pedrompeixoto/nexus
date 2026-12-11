@@ -25,3 +25,7 @@ run = "open build/Build/Products/Debug/Nexus.app"
 description = "Open the macOS app project in Xcode"
 dir = "apps/macos"
 run = "open Nexus.xcodeproj"
+
+[tasks.team-lead]
+description = "Start the team lead agent, which works through Linear tasks"
+run = "claude --agent team-lead"

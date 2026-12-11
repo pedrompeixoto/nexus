@@ -12,8 +12,8 @@ Linear issue.
 2. If `gh pr view` finds a PR already, share its link and stop. If there are
    uncommitted changes, ask before going on.
 3. Read the issue (`get_issue`), `git log main..HEAD` and `git diff main...HEAD`.
-4. Draft the title and description and wait for approval.
-5. Once approved, run `git push -u origin HEAD` and
+4. Write the title and description.
+5. Run `git push -u origin HEAD` and
    `gh pr create --base main --title ... --body ...`, then reply with the URL.
 
 ## Title

@@ -5,3 +5,6 @@ build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Implementer worktrees, one per Linear task
+.worktrees/
