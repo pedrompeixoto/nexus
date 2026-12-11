@@ -12,6 +12,29 @@ Each app lives in its own folder under `apps/`.
 
 To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
 
+## Agents
+
+The team lead agent works through Nexus tasks in Linear and assigns them to sub agents:
+
+```sh
+mise run team-lead    # runs: claude --agent team-lead
+```
+
+It checks Linear every 15 minutes while the session is open, until you tell
+it to stop. Each time, it picks new tasks in **Todo** and checks each one has
+what it needs. If a task
+doesn't, it asks you, or labels it `Needs refinement` with a comment on
+what's missing. It runs several tasks at once and gives each to a subagent in
+its own worktree. It reviews the work against the task's acceptance criteria.
+Once the work passes, the subagent opens one PR for the task and removes its
+worktree. It keeps its local branch.
+
+If a subagent finds a bug outside its task, the team lead drafts a Bug issue
+and files it only after you approve it.
+
+The agent is defined in
+[`.claude/agents/team-lead.md`](.claude/agents/team-lead.md).
+
 ## Setup
 
 The project's tasks run with [mise](https://mise.jdx.dev). Install it
