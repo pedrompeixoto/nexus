@@ -17,6 +17,10 @@ struct RenderSnapshots {
         try await renderAll(to: folder)
     }
 
+    static func unconfiguredDotfiles() -> DotfilesModel {
+        DotfilesModel(settings: DotfilesSettings(store: MemoryStore()), store: MemoryStore())
+    }
+
     @Test func renderDotfiles() async throws {
         let folder = try #require(RenderOutput.directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -100,6 +104,46 @@ struct RenderSnapshots {
     }
 }
 
+extension RenderSnapshots {
+    @Test func renderCommandPalette() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, (CommandPaletteModel) -> Void)] = [
+            ("empty", { _ in }),
+            ("typing", { $0.query = "ref" }),
+            ("no-results", { $0.query = "kubernetes" }),
+            ("item-actions", { model in
+                model.query = "418"
+                _ = model.handle(.tab)
+            }),
+        ]
+        for (name, apply) in states {
+            for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                let pullRequests = PullRequestsModel(loader: FakeLoader([.success(Fixtures.load)]))
+                await pullRequests.refresh()
+                pullRequests.selection = Fixtures.selectedID
+                let recents = RecentItems(store: MemoryStore())
+                recents.add("pull-request/i1")
+                recents.add("pull-request/m2")
+                let registry = PaletteRegistry(recents: recents)
+                let png = try await render(AppShell(pullRequests: pullRequests, dotfiles: Self.unconfiguredDotfiles(), palette: registry), appearance: appearance) { window in
+                    let model = CommandPaletteModel(catalog: registry.catalog(currentScreen: .pullRequests, navigate: { _ in }))
+                    apply(model)
+                    let palette = NSHostingView(rootView: CommandPaletteView(
+                        model: model,
+                        width: CommandPaletteController.width(in: window),
+                        maxResultsHeight: CommandPaletteController.maxResultsHeight(in: window),
+                        onKey: { _ in },
+                        onRun: { _ in }
+                    ).fixedSize())
+                    return palette
+                }
+                try png.write(to: folder.appendingPathComponent("palette-\(name)-\(mode).png"))
+            }
+        }
+    }
+}
+
 enum RenderOutput {
     nonisolated static var directory: URL? {
         guard let path = ProcessInfo.processInfo.environment["NEXUS_RENDER_DIR"], !path.isEmpty else { return nil }
@@ -136,13 +180,20 @@ extension RenderSnapshots {
                 let model = PullRequestsModel(loader: FakeLoader(results))
                 for _ in results { await model.refresh() }
                 if let selection { model.selection = selection }
-                let png = try await render(AppShell(pullRequests: model, dotfiles: DotfilesModel(settings: DotfilesSettings(store: MemoryStore()), store: MemoryStore())), appearance: appearance)
+                let png = try await render(AppShell(pullRequests: model, dotfiles: Self.unconfiguredDotfiles()), appearance: appearance)
                 try png.write(to: folder.appendingPathComponent("\(name)-\(mode).png"))
             }
         }
     }
 
-    private func render(_ view: some View, appearance: NSAppearance.Name, size: CGSize? = windowSize) async throws -> Data {
+    /// The command palette's panel gets its shadow from the window server, so
+    /// an overlay is drawn without it.
+    private func render(
+        _ view: some View,
+        appearance: NSAppearance.Name,
+        size: CGSize? = windowSize,
+        overlay: ((NSWindow) -> NSView)? = nil
+    ) async throws -> Data {
         let probe = NSHostingView(rootView: view)
         let size = size ?? probe.fittingSize
         let frame = CGRect(origin: .zero, size: size)
@@ -164,6 +215,19 @@ extension RenderSnapshots {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(50))
         }
+        var overlaid: (view: NSView, rect: CGRect)?
+        if let overlay {
+            let view = overlay(window)
+            host.addSubview(view)
+            for _ in 0 ..< 10 {
+                let rect = CommandPaletteController.frame(for: view.fittingSize, in: window)
+                    .offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+                view.frame = host.convert(rect, from: nil)
+                overlaid = (view, rect)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
 
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -181,6 +245,15 @@ extension RenderSnapshots {
         var png: Data?
         NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
             host.cacheDisplay(in: host.bounds, to: rep)
+            // Subviews of a hosting view aren't in its cached display, so the
+            // overlay is drawn on top separately.
+            if let (view, rect) = overlaid, let layer = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: layer)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                layer.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+            }
             png = rep.representation(using: .png, properties: [:])
         }
         return try #require(png)

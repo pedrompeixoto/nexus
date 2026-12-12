@@ -10,7 +10,7 @@ struct PullRequestRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: Spacing.md) {
-                Image(systemName: pullRequest.isDraft ? "circle.dashed" : "arrow.triangle.pull")
+                Image(systemName: pullRequest.systemImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: Size.icon, height: Size.icon)

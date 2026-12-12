@@ -11,7 +11,8 @@ Each app lives in its own folder under `apps/`.
 | Nexus for macOS | [`apps/macos`](apps/macos) | SwiftUI, Swift 6, macOS 27+ |
 
 To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
-Run its tests with `mise run macos:test`. It signs in to GitHub with the
+Run its tests with `mise run macos:test`. ⌘K (or :) opens its command palette,
+which finds every screen, action and loaded pull request. It signs in to GitHub with the
 `gh` CLI's login, so install `gh` and run `gh auth login` once. While it runs,
 it notifies you when someone comments on or replies to you in a PR; pick a
 beep, a spoken alert or silence in Settings (⌘,). Its Dotfiles view clones

@@ -6,10 +6,17 @@ struct AppShell: View {
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
     let dotfiles: DotfilesModel
+    @State private var palette: PaletteRegistry
 
-    init(pullRequests: PullRequestsModel = PullRequestsModel(), dotfiles: DotfilesModel, selection: SidebarItem = .pullRequests) {
+    init(
+        pullRequests: PullRequestsModel = PullRequestsModel(),
+        dotfiles: DotfilesModel,
+        palette: PaletteRegistry = PaletteRegistry(),
+        selection: SidebarItem = .pullRequests
+    ) {
         _pullRequests = State(initialValue: pullRequests)
         self.dotfiles = dotfiles
+        _palette = State(initialValue: palette)
         _navigation = State(initialValue: AppNavigation(selection: selection))
     }
 
@@ -27,6 +34,9 @@ struct AppShell: View {
                 .background(Color.background)
         }
         .focusedSceneValue(\.navigate, NavigateAction { navigation.selection = $0 })
+        .appPaletteActions()
+        .paletteSource(PullRequestPalette.itemSource(pullRequests, recents: palette.recents))
+        .commandPalette(palette, selection: $navigation.selection)
     }
 
     @ViewBuilder private var detail: some View {
