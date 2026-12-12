@@ -12,7 +12,9 @@ Each app lives in its own folder under `apps/`.
 
 To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
 Run its tests with `mise run macos:test`. It signs in to GitHub with the
-`gh` CLI's login, so install `gh` and run `gh auth login` once. See
+`gh` CLI's login, so install `gh` and run `gh auth login` once. While it runs,
+it notifies you when someone comments on or replies to you in a PR; pick a
+beep, a spoken alert or silence in Settings (⌘,). See
 [`apps/macos/README.md`](apps/macos/README.md).
 
 ## Agents
