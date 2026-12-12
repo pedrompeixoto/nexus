@@ -1,0 +1,72 @@
+import Foundation
+import Observation
+
+@Observable
+final class PullRequestsModel {
+    private(set) var sections: PullRequestSections?
+    private(set) var error: GitHubError?
+    private(set) var partialErrors: [String] = []
+    private(set) var isLoading = false
+    private(set) var lastUpdated: Date?
+    var selection: PullRequest.ID?
+
+    private let loader: any PullRequestLoading
+    private let now: () -> Date
+
+    init(loader: any PullRequestLoading = GitHubPullRequestSearch(), now: @escaping () -> Date = Date.init) {
+        self.loader = loader
+        self.now = now
+    }
+
+    var rows: [PullRequest] { sections?.all ?? [] }
+
+    var selectedPullRequest: PullRequest? {
+        rows.first { $0.id == selection }
+    }
+
+    func loadIfNeeded() async {
+        guard sections == nil, error == nil else { return }
+        await refresh()
+    }
+
+    func refresh() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let loaded = try await loader.load()
+            let oldOrder = rows.map(\.id)
+            sections = loaded.sections
+            partialErrors = loaded.partialErrors
+            selection = Self.reconcile(selection: selection, oldOrder: oldOrder, newOrder: loaded.sections.all.map(\.id))
+            error = nil
+            lastUpdated = now()
+        } catch let failure where isCancellation(failure) {
+            // The view went away mid-load; keep what we had.
+        } catch let failure as GitHubError {
+            error = failure
+        } catch {
+            self.error = .api(error.localizedDescription)
+        }
+    }
+
+    func moveSelection(by offset: Int) {
+        guard !rows.isEmpty else { return }
+        guard let index = rows.firstIndex(where: { $0.id == selection }) else {
+            selection = (offset >= 0 ? rows.first : rows.last)?.id
+            return
+        }
+        selection = rows[min(max(index + offset, 0), rows.count - 1)].id
+    }
+
+    func selectFirst() { selection = rows.first?.id }
+    func selectLast() { selection = rows.last?.id }
+
+    static func reconcile(selection: String?, oldOrder: [String], newOrder: [String]) -> String? {
+        guard !newOrder.isEmpty else { return nil }
+        guard let selection else { return newOrder.first }
+        if newOrder.contains(selection) { return selection }
+        let oldIndex = oldOrder.firstIndex(of: selection) ?? 0
+        return newOrder[min(oldIndex, newOrder.count - 1)]
+    }
+}

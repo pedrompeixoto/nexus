@@ -1,0 +1,53 @@
+import Foundation
+
+/// Implementations must never store or log the token.
+nonisolated protocol GitHubTokenProviding: Sendable {
+    func token() async throws -> String
+}
+
+/// Apps launched from the Finder get a minimal `PATH`, so this also looks in
+/// the Homebrew folders.
+nonisolated struct GHCLI: GitHubTokenProviding {
+    static let fallbackDirectories = ["/opt/homebrew/bin", "/usr/local/bin"]
+
+    var environment: [String: String] = ProcessInfo.processInfo.environment
+    var isExecutableFile: @Sendable (String) -> Bool = {
+        FileManager.default.isExecutableFile(atPath: $0)
+    }
+    var runner: any ProcessRunning = SystemProcessRunner()
+    /// `gh auth token` can hang on a keychain prompt or a stuck credential
+    /// helper.
+    var timeout: Duration = .seconds(10)
+
+    var searchDirectories: [String] {
+        let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        var seen = Set<String>()
+        return (path + Self.fallbackDirectories).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    func executableURL() -> URL? {
+        searchDirectories
+            .map { URL(fileURLWithPath: $0).appendingPathComponent("gh") }
+            .first { isExecutableFile($0.path) }
+    }
+
+    func token() async throws -> String {
+        guard let gh = executableURL() else { throw GitHubError.ghNotInstalled }
+        let result: ProcessResult
+        let runner = runner
+        let environment = environment.merging(["GH_NO_UPDATE_NOTIFIER": "1", "GH_PROMPT_DISABLED": "1"]) { $1 }
+        do {
+            result = try await withTimeout(timeout) {
+                try await runner.run(gh, arguments: ["auth", "token", "--hostname", "github.com"], environment: environment)
+            }
+        } catch {
+            if isCancellation(error) || Task.isCancelled { throw CancellationError() }
+            if error is TimeoutError { throw GitHubError.ghTimedOut }
+            throw GitHubError.ghNotInstalled
+        }
+        let token = String(decoding: result.standardOutput, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard result.exitCode == 0, !token.isEmpty else { throw GitHubError.notLoggedIn }
+        return token
+    }
+}

@@ -10,10 +10,23 @@ description = "Serve the design system page and open it"
 usage = 'arg "[port]" default="8000" help="Port to serve on"'
 run = 'design/serve.sh "$usage_port"'
 
+[tasks.tokens]
+description = "Generate the macOS app's Swift tokens from design/tokens"
+run = "python3 apps/macos/scripts/generate_tokens.py"
+
+[tasks."tokens:check"]
+description = "Fail if the macOS app's Swift tokens are out of date"
+run = "python3 apps/macos/scripts/generate_tokens.py --check"
+
 [tasks."macos:build"]
 description = "Build the macOS app (Debug) into apps/macos/build"
 dir = "apps/macos"
 run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build build"
+
+[tasks."macos:test"]
+description = "Run the macOS app's unit tests"
+dir = "apps/macos"
+run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test"
 
 [tasks."macos:run"]
 description = "Build the macOS app and launch it"

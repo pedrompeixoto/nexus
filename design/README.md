@@ -59,3 +59,6 @@ Follow "Changing the design system" in [`DESIGN.md`](../DESIGN.md). In
 short, you edit the token files and the tables in `DESIGN.md`, then check that
 the page's Contrast section says "All pass". Finally, bump
 `$extensions.nexus.version` in `base.tokens.json`.
+
+Then regenerate the apps' tokens and commit them with the change: for the
+macOS app, `mise run tokens`.
