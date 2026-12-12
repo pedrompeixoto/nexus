@@ -24,11 +24,28 @@ final class FakeProcessRunner: ProcessRunning {
 }
 
 final class FakeTransport: HTTPTransport {
-    private let respond: @Sendable (URLRequest) throws -> (Data, Int)
+    struct Response {
+        var body: String
+        var status = 200
+        var headers: [String: String] = [:]
+    }
+
+    private let respond: @Sendable (URLRequest) throws -> Response
     private let requests = Mutex<[URLRequest]>([])
 
     init(respond: @escaping @Sendable (URLRequest) throws -> (Data, Int)) {
+        self.respond = { request in
+            let (data, status) = try respond(request)
+            return Response(body: String(decoding: data, as: UTF8.self), status: status)
+        }
+    }
+
+    private init(replying respond: @escaping @Sendable (URLRequest) throws -> Response) {
         self.respond = respond
+    }
+
+    static func responses(_ respond: @escaping @Sendable (URLRequest) throws -> Response) -> FakeTransport {
+        FakeTransport(replying: respond)
     }
 
     convenience init(status: Int = 200, json: String) {
@@ -39,9 +56,9 @@ final class FakeTransport: HTTPTransport {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         requests.withLock { $0.append(request) }
-        let (data, status) = try respond(request)
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-        return (data, response)
+        let reply = try respond(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: reply.headers)!
+        return (Data(reply.body.utf8), response)
     }
 }
 
@@ -156,4 +173,84 @@ func prNode(
         "latestOpinionatedReviews":{"nodes":[\(reviews)]},
         "commits":{"nodes":[{"commit":{"statusCheckRollup":\(rollupJSON)}}]}}
         """
+}
+
+final class CountingTokenProvider: GitHubTokenProviding {
+    private let calls = Mutex(0)
+    private let failure: Mutex<GitHubError?>
+
+    init(failure: GitHubError? = nil) {
+        self.failure = Mutex(failure)
+    }
+
+    var callCount: Int { calls.withLock { $0 } }
+
+    func fail(with error: GitHubError?) {
+        failure.withLock { $0 = error }
+    }
+
+    func token() async throws -> String {
+        calls.withLock { $0 += 1 }
+        if let error = failure.withLock({ $0 }) { throw error }
+        return "test-token"
+    }
+}
+
+final class FakeBannerCenter: BannerCenter {
+    struct Post: Equatable {
+        let alert: Alert
+        let withSound: Bool
+    }
+
+    var current: BannerSettings
+    var afterRequest: NotificationPermission = .allowed
+    var postError: (any Error)?
+    private(set) var posts: [Post] = []
+    private(set) var requestCount = 0
+
+    init(_ permission: NotificationPermission = .allowed, playsSound: Bool = true) {
+        current = BannerSettings(permission: permission, playsSound: playsSound)
+    }
+
+    func settings() async -> BannerSettings { current }
+
+    func requestPermission() async {
+        requestCount += 1
+        current.permission = afterRequest
+    }
+
+    func post(_ alert: Alert, withSound: Bool) async throws {
+        if let postError { throw postError }
+        posts.append(Post(alert: alert, withSound: withSound))
+    }
+}
+
+final class FakeSpeaker: Speaking {
+    private(set) var spoken: [String] = []
+    func speak(_ text: String) { spoken.append(text) }
+}
+
+final class AlertRecorder: AlertDelivering {
+    private(set) var batches: [[Alert]] = []
+    var alerts: [Alert] { batches.flatMap { $0 } }
+
+    func deliver(_ alerts: [Alert]) async {
+        if !alerts.isEmpty { batches.append(alerts) }
+    }
+}
+
+final class TestClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
+func date(_ iso: String) -> Date {
+    try! Date(iso, strategy: .iso8601)
+}
+
+final class MemoryStore: SettingsStore, @unchecked Sendable {
+    private var values: [String: Any] = [:]
+
+    func string(forKey key: String) -> String? { values[key] as? String }
+    func set(_ value: Any?, forKey key: String) { values[key] = value }
 }

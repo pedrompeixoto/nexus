@@ -249,6 +249,7 @@ these sizes with it instead of fixing them.
 | `size.focus-ring` | 2 | Width of the focus ring, drawn outside the component, `size.focus-gap` away from it. |
 | `size.focus-gap` | 2 | Gap between a component and its focus ring. |
 | `size.palette` | 560 | Width of the command palette. |
+| `size.settings` | 560 | Width of the settings window. |
 
 ### Opacity
 
@@ -445,6 +446,27 @@ anywhere, or with : when no text field has focus.
   move, tab shows actions for the selected item, and esc closes the palette
   in one press, without first leaving the query field.
 - Every action in the app is in the palette, with its shortcut shown.
+
+### Settings
+
+One window for every setting, opened with ⌘, from anywhere. Changes apply
+as soon as they're made and are kept between launches, so there's no Save
+button.
+
+| Part | Spec |
+| --- | --- |
+| Window | Width `size.settings`, `color.background`, `space.2xl` margins. Its height fits its content |
+| Sections | One per area, `space.xl` apart. A `font.style.headline` heading, then a card that holds rows, `space.sm` below it |
+| Rows | [List rows](#list-row) with dividers. The title names the setting and the subtitle explains the current value. The trailing content is the setting's native control, such as a picker, switch or button, `space.md` from the text |
+| Status | A status color with an icon and a word, such as "Allowed" or "Off". When a status needs action, the row's control is the button that fixes it |
+
+- Keep every section on one page, in one scroll, so any setting is one ⌘,
+  away. Add a section for a new area; don't add tabs.
+- Prefer a control that changes the value in one click, such as a segmented
+  picker for up to four options, over a menu.
+- A setting that depends on the system, such as notification permission,
+  shows the system's current state and links to the right pane of the
+  system's settings.
 
 ## Rules
 

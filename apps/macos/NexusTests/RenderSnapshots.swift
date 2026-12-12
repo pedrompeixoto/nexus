@@ -16,6 +16,35 @@ struct RenderSnapshots {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await renderAll(to: folder)
     }
+
+    @Test func renderSettings() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, NotificationPermission, GitHubError?)] = [
+            ("allowed", .allowed, nil),
+            ("denied", .denied, nil),
+            ("not-asked", .notDetermined, nil),
+            ("banners-off", .bannersOff, nil),
+            ("github-error", .allowed, .notLoggedIn),
+        ]
+        for (name, permission, error) in states {
+            for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                let settings = AlertSettings(store: MemoryStore())
+                let notifier = Notifier(settings: settings, center: FakeBannerCenter(permission), speaker: FakeSpeaker(), beep: {})
+                await notifier.refreshPermission()
+                let watcher = CommentWatcher(
+                    notifier: notifier,
+                    tokenProvider: CountingTokenProvider(failure: error),
+                    client: GitHubClient(transport: FakeTransport(json: "[]"))
+                )
+                await watcher.check()
+                // The render window has a full-size content view; a Settings window's title bar sits above its content.
+                let view = SettingsView(alertSettings: settings, notifier: notifier, commentWatcher: watcher).ignoresSafeArea()
+                let png = try await render(view, appearance: appearance, size: nil)
+                try png.write(to: folder.appendingPathComponent("settings-\(name)-\(mode).png"))
+            }
+        }
+    }
 }
 
 enum RenderOutput {
@@ -60,8 +89,10 @@ extension RenderSnapshots {
         }
     }
 
-    private func render(_ view: some View, appearance: NSAppearance.Name) async throws -> Data {
-        let frame = CGRect(origin: .zero, size: Self.windowSize)
+    private func render(_ view: some View, appearance: NSAppearance.Name, size: CGSize? = windowSize) async throws -> Data {
+        let probe = NSHostingView(rootView: view)
+        let size = size ?? probe.fittingSize
+        let frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: frame.offsetBy(dx: -30000, dy: -30000),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -83,8 +114,8 @@ extension RenderSnapshots {
 
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil,
-            pixelsWide: Int(Self.windowSize.width * Self.scale),
-            pixelsHigh: Int(Self.windowSize.height * Self.scale),
+            pixelsWide: Int(size.width * Self.scale),
+            pixelsHigh: Int(size.height * Self.scale),
             bitsPerSample: 8,
             samplesPerPixel: 4,
             hasAlpha: true,
@@ -93,7 +124,7 @@ extension RenderSnapshots {
             bytesPerRow: 0,
             bitsPerPixel: 0
         ))
-        rep.size = Self.windowSize
+        rep.size = size
         var png: Data?
         NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
             host.cacheDisplay(in: host.bounds, to: rep)
