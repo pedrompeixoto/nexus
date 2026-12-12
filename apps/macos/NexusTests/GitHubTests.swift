@@ -71,7 +71,7 @@ struct GHCLITests {
         await #expect(throws: GitHubError.ghTimedOut) { try await gh.token() }
 
         #expect(ContinuousClock.now - start < .seconds(5))
-        // The runner's task is cancelled right after the timeout.
+        // Cancellation reaches the runner just after the timeout returns.
         for _ in 0 ..< 100 where !runner.wasCancelled {
             try? await Task.sleep(for: .milliseconds(10))
         }

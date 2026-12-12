@@ -5,12 +5,11 @@ nonisolated struct ProcessResult: Sendable, Equatable {
     var standardOutput: Data
 }
 
-/// Runs a command-line tool. A protocol so tests can stand in for it.
 nonisolated protocol ProcessRunning: Sendable {
     func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult
 }
 
-/// Runs the tool as a child process. Cancelling the task stops the process.
+/// Cancelling the task stops the process.
 nonisolated struct SystemProcessRunner: ProcessRunning {
     @concurrent
     func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {
@@ -35,8 +34,8 @@ nonisolated struct SystemProcessRunner: ProcessRunning {
         return ProcessResult(exitCode: process.terminationStatus, standardOutput: data)
     }
 
-    /// Lets the cancellation handler stop the process from another thread;
-    /// `Process.terminate()` is safe to call from any thread.
+    /// `@unchecked Sendable`: `Process.terminate()` is safe to call from any
+    /// thread.
     private final class Child: @unchecked Sendable {
         let process: Process
         init(_ process: Process) { self.process = process }

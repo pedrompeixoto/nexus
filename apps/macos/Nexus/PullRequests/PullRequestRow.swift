@@ -1,11 +1,8 @@
 import SwiftUI
 
-/// One PR: title, repo and number, author, last update, and badges for draft,
-/// review and CI status. Clicking it opens the PR in the browser.
 struct PullRequestRow: View {
     let pullRequest: PullRequest
     let isSelected: Bool
-    /// The list has keyboard focus and this is its selected row.
     let showsFocus: Bool
     let open: () -> Void
     let copy: () -> Void
@@ -124,9 +121,8 @@ struct PullRequestRow: View {
     }
 }
 
-/// The list row states: selected tint, hover and pressed overlays, and the
-/// focus ring on the selected row while the list has focus. The ring sits
-/// just inside the row, since rows reach the edges of their card.
+/// The focus ring sits just inside the row, since rows reach the edges of
+/// their card.
 private struct RowButtonStyle: ButtonStyle {
     let isSelected: Bool
     let showsFocus: Bool

@@ -2,7 +2,6 @@ import Foundation
 import Synchronization
 @testable import Nexus
 
-/// Stands in for `gh`: returns a set result, or throws.
 final class FakeProcessRunner: ProcessRunning {
     struct Call: Equatable {
         let executable: URL
@@ -24,7 +23,6 @@ final class FakeProcessRunner: ProcessRunning {
     }
 }
 
-/// Stands in for the network: answers each request with `respond`.
 final class FakeTransport: HTTPTransport {
     private let respond: @Sendable (URLRequest) throws -> (Data, Int)
     private let requests = Mutex<[URLRequest]>([])
@@ -55,7 +53,6 @@ struct FakeTokenProvider: GitHubTokenProviding {
     }
 }
 
-/// Stands in for GitHub search: each `load()` returns the next result.
 final class FakeLoader: PullRequestLoading {
     private let results: Mutex<[Result<PullRequestLoad, GitHubError>]>
 
@@ -68,7 +65,6 @@ final class FakeLoader: PullRequestLoading {
     }
 }
 
-/// Stands in for a `gh` that never answers, until it's cancelled.
 final class HangingProcessRunner: ProcessRunning {
     private let cancelled = Mutex(false)
 
@@ -85,7 +81,6 @@ final class HangingProcessRunner: ProcessRunning {
     }
 }
 
-/// The search query and cursor a GraphQL request asked for.
 func searchVariables(of request: URLRequest) -> (query: String, after: String?) {
     struct Body: Decodable {
         struct Variables: Decodable {
@@ -119,7 +114,6 @@ func makePullRequest(
     )
 }
 
-/// A search response page with the given PR nodes, as GitHub sends it.
 func searchPage(nodes: [String], hasNextPage: Bool = false, endCursor: String? = nil) -> String {
     let cursor = endCursor.map { "\"\($0)\"" } ?? "null"
     return """

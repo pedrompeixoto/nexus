@@ -1,15 +1,10 @@
 import Foundation
 
-/// A list action from the keyboard conventions in DESIGN.md.
 nonisolated enum ListCommand: Equatable, Sendable {
     case up, down, first, last, open, copy
 }
 
-/// Turns key presses in a list into list commands: ↑ ↓ / k j, gg / G,
-/// ↵ / l and y. Sequences such as gg must finish within one second.
-///
-/// These are single-key shortcuts, so only use it while no text field has
-/// focus.
+/// Single-key shortcuts: only use it while no text field has focus.
 nonisolated struct ListKeys: Sendable {
     static let sequenceTimeout: TimeInterval = 1
 
@@ -22,9 +17,7 @@ nonisolated struct ListKeys: Sendable {
 
     enum Outcome: Equatable, Sendable {
         case command(ListCommand)
-        /// The key started a sequence, such as the first g of gg.
         case pending
-        /// Not a list key: let it through.
         case unhandled
     }
 

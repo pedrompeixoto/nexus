@@ -24,9 +24,6 @@ APPEARANCES = ("light", "dark")
 ALIAS = re.compile(r"^\{([^{}]+)\}$")
 
 
-# --- Resolver ---------------------------------------------------------------
-
-
 def load_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -52,7 +49,6 @@ def load_sources(sources, base_dir):
 
 
 def resolve_tree(resolver_path, inputs):
-    """Merge the token tree the resolver describes for the given inputs."""
     resolver = load_json(resolver_path)
     base_dir = resolver_path.parent
     tree = {}
@@ -75,7 +71,6 @@ def resolve_tree(resolver_path, inputs):
 
 
 def flatten(tree, path=(), inherited_type=None, out=None):
-    """Map dotted token names to {"type", "value", "description"}."""
     if out is None:
         out = {}
     group_type = tree.get("$type", inherited_type)
@@ -120,9 +115,6 @@ def resolve(appearance):
     return tree, resolve_aliases(flatten(tree))
 
 
-# --- Swift output -----------------------------------------------------------
-
-
 def camel(name):
     parts = re.split(r"[-_]", name)
     word = parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:])
@@ -154,7 +146,6 @@ FONT_WEIGHTS = {
     600: "semibold", 700: "bold", 800: "heavy", 900: "black",
 }
 FONT_DESIGNS = {"system-ui": ".default", "ui-monospace": ".monospaced"}
-# The platform text style each Nexus style scales with.
 SCALES_WITH = {
     "title": ".title2", "headline": ".headline", "body": ".body",
     "caption": ".caption", "code": ".body",
@@ -202,8 +193,8 @@ def group(tokens, prefix):
     return [(n[len(prefix) + 1:], tokens[n]) for n in names]
 
 
-def dimension_enum(type_name, description, tokens, prefix):
-    lines = ["/// " + description, "nonisolated enum %s {" % type_name]
+def dimension_enum(type_name, tokens, prefix):
+    lines = ["nonisolated enum %s {" % type_name]
     for name, token in group(tokens, prefix):
         if doc(token["description"]):
             lines.append(doc(token["description"]))
@@ -240,10 +231,6 @@ def generate():
         '    static let version = "%s"' % version,
         "}",
         "",
-        "// MARK: - Color",
-        "",
-        "/// Colors follow the system appearance on their own: each one is a",
-        "/// dynamic color with a light and a dark value.",
         "extension Color {",
     ]
     for name, token in group(light, "color"):
@@ -270,8 +257,6 @@ def generate():
         "    }",
         "}",
         "",
-        "// MARK: - Typography",
-        "",
         "extension TextStyle {",
     ]
     for name, token in group(light, "font.style"):
@@ -281,17 +266,12 @@ def generate():
     out += [
         "}",
         "",
-        "// MARK: - Spacing, radius and size",
+        dimension_enum("Spacing", light, "space"),
         "",
-        dimension_enum("Spacing", "Spacing steps (`space.*`).", light, "space"),
+        dimension_enum("Radius", light, "radius"),
         "",
-        dimension_enum("Radius", "Corner radii (`radius.*`).", light, "radius"),
+        dimension_enum("Size", light, "size"),
         "",
-        dimension_enum("Size", "Component sizes (`size.*`).", light, "size"),
-        "",
-        "// MARK: - Opacity",
-        "",
-        "/// Opacities (`opacity.*`).",
         "nonisolated enum Opacity {",
     ]
     for name, token in group(light, "opacity"):

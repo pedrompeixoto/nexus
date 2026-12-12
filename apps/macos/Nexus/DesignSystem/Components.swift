@@ -1,13 +1,6 @@
 import SwiftUI
 
-// The design system's custom components (DESIGN.md, Components): button,
-// badge and shortcut hint, plus the shared focus ring. Every value comes from
-// Tokens.generated.swift.
-
-// MARK: - Focus ring
-
 extension View {
-    /// Draws the design system's focus ring outside the view when `isVisible`.
     func focusRing(_ isVisible: Bool, radius: CGFloat) -> some View {
         overlay {
             if isVisible {
@@ -20,12 +13,8 @@ extension View {
     }
 }
 
-// MARK: - Shortcut hint
-
-/// Shows the keyboard shortcut for an action, such as `⌘R`.
 struct ShortcutHint: View {
     let keys: String
-    /// Inside a primary button the hint has no fill or border.
     var onAccent = false
 
     init(_ keys: String, onAccent: Bool = false) {
@@ -51,9 +40,7 @@ struct ShortcutHint: View {
     }
 }
 
-// MARK: - Badge
-
-/// A status or count pill. Pair its color with a word or an icon.
+/// Pair its color with a word or an icon, so meaning never depends on color alone.
 struct Badge: View {
     enum Variant {
         case neutral, accent, success, warning, error
@@ -95,7 +82,7 @@ struct Badge: View {
         }
     }
 
-    /// Tinted fills are opaque: the color mixed over `surface`.
+    /// Opaque, so a badge looks the same on any background, including a selected row.
     private var fill: Color {
         switch variant {
         case .neutral: Color.border
@@ -104,16 +91,13 @@ struct Badge: View {
     }
 }
 
-// MARK: - Button
-
-/// The design system's button. Use it with `.buttonStyle(.nexus(.secondary))`.
 struct NexusButtonStyle: ButtonStyle {
     enum Variant {
         case primary, secondary, destructive, plain
     }
 
     var variant: Variant
-    /// The compact size, for row actions only. Not for primary buttons.
+    /// For row actions only, and never with `.primary`.
     var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -173,7 +157,6 @@ private struct NexusButton: View {
         }
     }
 
-    /// The hover and pressed overlays of the content color.
     @ViewBuilder private var overlay: some View {
         if isEnabled {
             let strength = configuration.isPressed ? Opacity.pressed : (isHovered ? Opacity.hover : 0)
@@ -184,7 +167,6 @@ private struct NexusButton: View {
     }
 }
 
-/// Puts a button's icon `space.xs` from its label, at `size.icon`.
 private struct NexusButtonLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: Spacing.xs) {

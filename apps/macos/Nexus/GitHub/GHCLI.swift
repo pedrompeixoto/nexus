@@ -1,15 +1,12 @@
 import Foundation
 
-/// Gives a GitHub token for the current session. Nexus never stores it.
+/// Implementations must never store or log the token.
 nonisolated protocol GitHubTokenProviding: Sendable {
     func token() async throws -> String
 }
 
-/// Reads the GitHub token from the `gh` CLI's login with `gh auth token`.
-///
 /// Apps launched from the Finder get a minimal `PATH`, so this also looks in
-/// the Homebrew folders. The token is read fresh on every call and is never
-/// written anywhere or logged.
+/// the Homebrew folders.
 nonisolated struct GHCLI: GitHubTokenProviding {
     static let fallbackDirectories = ["/opt/homebrew/bin", "/usr/local/bin"]
 
@@ -18,18 +15,16 @@ nonisolated struct GHCLI: GitHubTokenProviding {
         FileManager.default.isExecutableFile(atPath: $0)
     }
     var runner: any ProcessRunning = SystemProcessRunner()
-    /// How long to wait for `gh auth token`, which can hang on a keychain
-    /// prompt or a stuck credential helper. On timeout, `gh` is stopped.
+    /// `gh auth token` can hang on a keychain prompt or a stuck credential
+    /// helper.
     var timeout: Duration = .seconds(10)
 
-    /// The folders searched for `gh`, in order: `PATH`, then the fallbacks.
     var searchDirectories: [String] {
         let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
         var seen = Set<String>()
         return (path + Self.fallbackDirectories).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    /// The first executable `gh` in `searchDirectories`, if any.
     func executableURL() -> URL? {
         searchDirectories
             .map { URL(fileURLWithPath: $0).appendingPathComponent("gh") }

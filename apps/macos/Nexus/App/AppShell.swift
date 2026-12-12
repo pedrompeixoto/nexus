@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The window: a sidebar of views and the selected view.
 struct AppShell: View {
     @State private var navigation = AppNavigation()
     // Views' models live as long as the window, so switching away and back

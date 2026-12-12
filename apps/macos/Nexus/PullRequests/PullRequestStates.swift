@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-// The Pull requests view's empty and error states. Each says what happened
-// and offers the next action as a button.
-
-/// What to tell the user about a `GitHubError`.
 struct GitHubErrorPresentation {
     static let loginCommand = "gh auth login"
     static let installURL = URL(string: "https://cli.github.com")!
@@ -12,9 +8,7 @@ struct GitHubErrorPresentation {
     let systemImage: String
     let title: String
     let message: String
-    /// Show `gh auth login` and a button to copy it.
     let showsLoginCommand: Bool
-    /// Offer to open the GitHub CLI's install page.
     let showsInstall: Bool
 
     init(_ error: GitHubError) {
@@ -53,7 +47,6 @@ struct GitHubErrorPresentation {
     }
 }
 
-/// The whole-view state when nothing has loaded yet.
 struct GitHubErrorState: View {
     let error: GitHubError
     let retry: () -> Void
@@ -80,8 +73,6 @@ struct GitHubErrorState: View {
     }
 }
 
-/// Shown above the list when a refresh fails but older results are still on
-/// screen.
 struct GitHubErrorBanner: View {
     let error: GitHubError
     let retry: () -> Void
@@ -109,7 +100,6 @@ struct GitHubErrorBanner: View {
         }
         .padding(Spacing.lg)
         .background {
-            // A standard card: the error icon and the title carry the meaning.
             RoundedRectangle(cornerRadius: Radius.lg)
                 .fill(Color.surface)
                 .strokeBorder(Color.border, lineWidth: Size.border)
@@ -118,8 +108,6 @@ struct GitHubErrorBanner: View {
     }
 }
 
-/// A quiet line above the list when GitHub left some results out, such as
-/// the repos of an organization that enforces SAML. The rows still show.
 struct PartialResultsNotice: View {
     let message: String
 
@@ -139,7 +127,6 @@ struct PartialResultsNotice: View {
     }
 }
 
-/// Both sections are empty.
 struct EmptyPullRequestsState: View {
     static let pullsURL = URL(string: "https://github.com/pulls")!
     let refresh: () -> Void
@@ -158,8 +145,6 @@ struct EmptyPullRequestsState: View {
         }
     }
 }
-
-// MARK: - Building blocks
 
 private struct StateMessage<Detail: View, Actions: View>: View {
     let systemImage: String
@@ -193,7 +178,6 @@ private struct StateMessage<Detail: View, Actions: View>: View {
     }
 }
 
-/// A command to type, in monospace, selectable so it can be copied by hand.
 private struct CommandChip: View {
     let text: String
 
@@ -212,7 +196,6 @@ private struct CommandChip: View {
     }
 }
 
-/// Retry or Refresh, with its ⌘R hint.
 private struct RetryButton: View {
     var title = "Retry"
     let variant: NexusButtonStyle.Variant
@@ -230,7 +213,6 @@ private struct RetryButton: View {
     }
 }
 
-/// Copies text and says so for a moment.
 private struct CopyButton: View {
     let text: String
     let label: String

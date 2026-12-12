@@ -1,6 +1,5 @@
 import Foundation
 
-/// Sends HTTP requests. A protocol so tests can stand in for the network.
 nonisolated protocol HTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
@@ -15,19 +14,15 @@ nonisolated struct URLSessionTransport: HTTPTransport {
     }
 }
 
-/// A GraphQL response's `data`, plus the messages of any `errors` GitHub sent
-/// alongside it.
 nonisolated struct GraphQLResult<Payload: Sendable>: Sendable {
     let data: Payload
-    /// Errors in a response that still has data: a partial success, such as
-    /// a search that skipped the repos of an organization that enforces SAML.
+    /// Errors in a response that still has data, such as a search that
+    /// skipped the repos of an organization that enforces SAML.
     let partialErrors: [String]
 }
 
 extension GraphQLResult: Equatable where Payload: Equatable {}
 
-/// A small client for GitHub's GraphQL API. Every failure comes out as a
-/// `GitHubError`.
 nonisolated struct GitHubClient: Sendable {
     static let graphQLEndpoint = URL(string: "https://api.github.com/graphql")!
 
@@ -56,11 +51,6 @@ nonisolated struct GitHubClient: Sendable {
         return try Self.decode(data, response: response)
     }
 
-    /// Turns a GraphQL response into its `data`, or into a `GitHubError`.
-    ///
-    /// A response with both `data` and `errors` is a partial success: it
-    /// returns the data and keeps the error messages, so the caller can say
-    /// that some results are missing.
     static func decode<Response: Decodable & Sendable>(_ data: Data, response: HTTPURLResponse) throws -> GraphQLResult<Response> {
         switch response.statusCode {
         case 200 ..< 300:

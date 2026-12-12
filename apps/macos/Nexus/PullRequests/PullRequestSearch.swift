@@ -1,21 +1,14 @@
 import Foundation
 
-/// What one load of the Pull requests view found.
 nonisolated struct PullRequestLoad: Equatable, Sendable {
     var sections: PullRequestSections
-    /// GitHub's messages for results it couldn't return, such as repos of an
-    /// organization that enforces SAML. Without duplicates, in order.
     var partialErrors: [String] = []
 }
 
-/// Loads the Pull requests view's sections. A protocol so the view model can
-/// be tested without GitHub.
 nonisolated protocol PullRequestLoading: Sendable {
     func load() async throws -> PullRequestLoad
 }
 
-/// Loads the sections with GitHub's GraphQL search, one search per query,
-/// across every repo the account can access.
 nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     static let mineQuery = "is:pr is:open author:@me"
     static let involvedQuery = "is:pr is:open involves:@me -author:@me"
@@ -41,8 +34,6 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
         )
     }
 
-    /// Every open PR the query matches, following pages, plus GitHub's
-    /// messages for anything it left out.
     func search(_ query: String, token: String) async throws -> (pullRequests: [PullRequest], partialErrors: [String]) {
         var results: [PullRequest] = []
         var partialErrors: [String] = []
@@ -93,7 +84,6 @@ nonisolated struct SearchVariables: Encodable, Sendable {
     let after: String?
 }
 
-/// The `data` of the search query above.
 nonisolated struct SearchResponse: Decodable, Sendable {
     let search: Search
 
@@ -107,7 +97,7 @@ nonisolated struct SearchResponse: Decodable, Sendable {
         let endCursor: String?
     }
 
-    /// A search result. Results that aren't pull requests come back as `{}`.
+    /// Results that aren't pull requests come back as `{}`.
     struct Node: Decodable, Sendable {
         let pullRequest: PullRequestNode?
 

@@ -1,18 +1,12 @@
 import Foundation
 import Observation
 
-/// The state of the Pull requests view: the loaded sections, the last error,
-/// and the selected row. Lives as long as the window, so switching views and
-/// refreshing keep the place.
 @Observable
 final class PullRequestsModel {
-    /// The last loaded sections. `nil` until the first load succeeds; kept
-    /// when a later refresh fails.
+    /// `nil` until the first load succeeds; kept when a later refresh fails.
     private(set) var sections: PullRequestSections?
-    /// Why the last load failed, or `nil` if it succeeded.
     private(set) var error: GitHubError?
-    /// GitHub's messages from the last successful load for results it left
-    /// out, such as repos of an organization that enforces SAML.
+    /// From the last successful load; a failed refresh keeps them.
     private(set) var partialErrors: [String] = []
     private(set) var isLoading = false
     private(set) var lastUpdated: Date?
@@ -32,13 +26,11 @@ final class PullRequestsModel {
         rows.first { $0.id == selection }
     }
 
-    /// Loads the first time the view opens.
     func loadIfNeeded() async {
         guard sections == nil, error == nil else { return }
         await refresh()
     }
 
-    /// Reloads both sections. Does nothing while a load is running.
     func refresh() async {
         guard !isLoading else { return }
         isLoading = true
@@ -60,8 +52,6 @@ final class PullRequestsModel {
         }
     }
 
-    // MARK: Selection
-
     func moveSelection(by offset: Int) {
         guard !rows.isEmpty else { return }
         guard let index = rows.firstIndex(where: { $0.id == selection }) else {
@@ -74,9 +64,9 @@ final class PullRequestsModel {
     func selectFirst() { selection = rows.first?.id }
     func selectLast() { selection = rows.last?.id }
 
-    /// Keeps the selected PR selected after a reload. If it's gone, selects
-    /// the row now at its old position, so the place in the list stays put.
-    /// With no selection, selects the first row, so ↵ always does something.
+    /// If the selected PR is gone, select the row now at its old position, so
+    /// the place in the list stays put. With no selection, select the first
+    /// row, so ↵ always does something.
     static func reconcile(selection: String?, oldOrder: [String], newOrder: [String]) -> String? {
         guard !newOrder.isEmpty else { return nil }
         guard let selection else { return newOrder.first }

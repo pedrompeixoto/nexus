@@ -3,9 +3,8 @@ import Synchronization
 
 nonisolated struct TimeoutError: Error, Equatable {}
 
-/// Runs `operation`, but gives up after `timeout`: throws `TimeoutError` and
-/// cancels the operation. Returns as soon as the timeout passes, even if the
-/// operation ignores cancellation and never finishes.
+/// Returns as soon as the timeout passes, even if the operation ignores
+/// cancellation and never finishes.
 nonisolated func withTimeout<T: Sendable>(
     _ timeout: Duration,
     operation: @escaping @Sendable () async throws -> T
@@ -30,7 +29,6 @@ nonisolated func withTimeout<T: Sendable>(
     }
 }
 
-/// Resumes a continuation once, with whichever result comes first.
 private nonisolated final class Race<T: Sendable>: Sendable {
     private struct State {
         var continuation: CheckedContinuation<T, any Error>?
@@ -44,7 +42,6 @@ private nonisolated final class Race<T: Sendable>: Sendable {
         state.withLock { $0.continuation = continuation }
     }
 
-    /// Runs `action` once the race finishes, or now if it already has.
     func onFinish(_ action: @escaping @Sendable () -> Void) {
         let runNow = state.withLock { state in
             if state.isFinished { return true }
@@ -54,7 +51,6 @@ private nonisolated final class Race<T: Sendable>: Sendable {
         if runNow { action() }
     }
 
-    /// Returns true if this result won the race.
     @discardableResult
     func finish(_ result: Result<T, any Error>) -> Bool {
         let (continuation, action) = state.withLock { state -> (CheckedContinuation<T, any Error>?, (@Sendable () -> Void)?) in

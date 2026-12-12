@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The sidebar's items, in order. Item n is reachable with ⌘n, so adding a
-/// view means adding a case here and its view in `AppShell.detail`.
+/// Items get ⌘1–⌘9 by position. A new case also needs its view in
+/// `AppShell.detail`.
 enum SidebarItem: String, CaseIterable, Identifiable {
     case pullRequests
 
@@ -19,7 +19,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         }
     }
 
-    /// ⌘1 to ⌘9, by position. Items past the ninth have no shortcut.
     var shortcutKey: KeyEquivalent? {
         guard let index = Self.allCases.firstIndex(of: self), index < 9 else { return nil }
         return KeyEquivalent(Character(String(index + 1)))
@@ -30,7 +29,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which sidebar item each window shows. One per window.
 @Observable
 final class AppNavigation {
     var selection: SidebarItem? = .pullRequests

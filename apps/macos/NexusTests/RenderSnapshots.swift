@@ -3,12 +3,8 @@ import SwiftUI
 import Testing
 @testable import Nexus
 
-/// Renders the Pull requests view's states off-screen, in dark and light
-/// mode, to PNGs for a visual review. Skipped unless NEXUS_RENDER_DIR names a
-/// folder outside the repo. From apps/macos:
-///
-///     TEST_RUNNER_NEXUS_RENDER_DIR=/some/folder xcodebuild -project Nexus.xcodeproj \
-///         -scheme Nexus -derivedDataPath build test -only-testing:NexusTests/RenderSnapshots
+/// xcodebuild passes `TEST_RUNNER_NEXUS_RENDER_DIR` to the tests as
+/// `NEXUS_RENDER_DIR`. The command is in apps/macos/README.md.
 @MainActor
 @Suite(.enabled(if: RenderOutput.directory != nil, "Set NEXUS_RENDER_DIR to render the views"))
 struct RenderSnapshots {
@@ -23,15 +19,14 @@ struct RenderSnapshots {
 }
 
 enum RenderOutput {
-    /// The folder from NEXUS_RENDER_DIR, unless it's inside the repo.
     nonisolated static var directory: URL? {
         guard let path = ProcessInfo.processInfo.environment["NEXUS_RENDER_DIR"], !path.isEmpty else { return nil }
         let folder = URL(fileURLWithPath: path).standardizedFileURL
         let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // NexusTests
-            .deletingLastPathComponent() // macos
-            .deletingLastPathComponent() // apps
-            .deletingLastPathComponent() // repo
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
             .standardizedFileURL
         guard !(folder.path + "/").hasPrefix(repo.path + "/") else { return nil }
         return folder

@@ -11,10 +11,6 @@ nonisolated enum DesignSystem {
     static let version = "2.1.0"
 }
 
-// MARK: - Color
-
-/// Colors follow the system appearance on their own: each one is a
-/// dynamic color with a light and a dark value.
 extension Color {
     /// Window and page background.
     nonisolated static let background = Color(nsColor: .nexusDynamic("background", light: (0.9647, 0.9608, 0.9804, 1), dark: (0.0549, 0.051, 0.0745, 1)))
@@ -53,8 +49,6 @@ extension NSColor {
         }
     }
 }
-
-// MARK: - Typography
 
 extension TextStyle {
     /// Screen and window titles. At most one per screen. Line height 28.
@@ -99,9 +93,6 @@ extension TextStyle {
     )
 }
 
-// MARK: - Spacing, radius and size
-
-/// Spacing steps (`space.*`).
 nonisolated enum Spacing {
     /// Between tightly related items, such as an icon and its label.
     static let xs: CGFloat = 4
@@ -117,7 +108,6 @@ nonisolated enum Spacing {
     static let xxl: CGFloat = 32
 }
 
-/// Corner radii (`radius.*`).
 nonisolated enum Radius {
     /// Small elements inside other components, such as shortcut hints and code chips.
     static let sm: CGFloat = 4
@@ -129,7 +119,6 @@ nonisolated enum Radius {
     static let full: CGFloat = 9999
 }
 
-/// Component sizes (`size.*`).
 nonisolated enum Size {
     /// Height of buttons and text fields.
     static let control: CGFloat = 28
@@ -151,9 +140,6 @@ nonisolated enum Size {
     static let palette: CGFloat = 560
 }
 
-// MARK: - Opacity
-
-/// Opacities (`opacity.*`).
 nonisolated enum Opacity {
     /// Overlay of the component's content color on hover.
     static let hover: Double = 0.06

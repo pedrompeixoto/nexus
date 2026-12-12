@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Lists my open PRs (Mine) and the open PRs by others that involve me
-/// (Involved), across every repo my GitHub account can access.
 struct PullRequestsView: View {
     let model: PullRequestsModel
 
@@ -22,8 +20,6 @@ struct PullRequestsView: View {
         .focusedSceneValue(\.refresh, ViewAction(perform: refresh))
         .focusedSceneValue(\.copyLink, model.selectedPullRequest.map { pr in ViewAction { copyLink(pr) } })
     }
-
-    // MARK: Header
 
     private var header: some View {
         HStack(spacing: Spacing.md) {
@@ -65,8 +61,6 @@ struct PullRequestsView: View {
         .textStyle(.caption)
         .foregroundStyle(Color.textSecondary)
     }
-
-    // MARK: Content
 
     @ViewBuilder private var content: some View {
         if let sections = model.sections {
@@ -136,8 +130,6 @@ struct PullRequestsView: View {
         )
     }
 
-    // MARK: Actions
-
     private func refresh() {
         Task { await model.refresh() }
     }
@@ -187,8 +179,6 @@ struct PullRequestsView: View {
         }
     }
 }
-
-// MARK: - Section
 
 private struct PullRequestSection: View {
     let title: String
