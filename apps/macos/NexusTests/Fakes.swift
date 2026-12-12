@@ -24,11 +24,28 @@ final class FakeProcessRunner: ProcessRunning {
 }
 
 final class FakeTransport: HTTPTransport {
-    private let respond: @Sendable (URLRequest) throws -> (Data, Int)
+    struct Response {
+        var body: String
+        var status = 200
+        var headers: [String: String] = [:]
+    }
+
+    private let respond: @Sendable (URLRequest) throws -> Response
     private let requests = Mutex<[URLRequest]>([])
 
     init(respond: @escaping @Sendable (URLRequest) throws -> (Data, Int)) {
+        self.respond = { request in
+            let (data, status) = try respond(request)
+            return Response(body: String(decoding: data, as: UTF8.self), status: status)
+        }
+    }
+
+    private init(replying respond: @escaping @Sendable (URLRequest) throws -> Response) {
         self.respond = respond
+    }
+
+    static func responses(_ respond: @escaping @Sendable (URLRequest) throws -> Response) -> FakeTransport {
+        FakeTransport(replying: respond)
     }
 
     convenience init(status: Int = 200, json: String) {
@@ -39,9 +56,9 @@ final class FakeTransport: HTTPTransport {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         requests.withLock { $0.append(request) }
-        let (data, status) = try respond(request)
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-        return (data, response)
+        let reply = try respond(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: reply.headers)!
+        return (Data(reply.body.utf8), response)
     }
 }
 
