@@ -29,6 +29,7 @@ Builds are signed to run locally, so no Apple developer team is needed.
 |---|---|
 | `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target and a shared `Nexus` scheme |
 | `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
+| `Nexus/CommandPalette/` | The command palette (⌘K), its fuzzy search and the registry views add to |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
@@ -42,7 +43,8 @@ Builds are signed to run locally, so no Apple developer team is needed.
 removed on disk show up in Xcode without editing `project.pbxproj`.
 
 To add a view to the sidebar, add a case to `SidebarItem` and its view to
-`AppShell`. It gets the next ⌘1–⌘9 shortcut and a View menu item.
+`AppShell`. It gets the next ⌘1–⌘9 shortcut, a View menu item and a screen in
+the command palette.
 
 The target turns on default `MainActor` isolation and approachable
 concurrency, as new Xcode app templates do.
@@ -67,7 +69,8 @@ The script reads the tokens through `nexus.resolver.json` once per
 appearance. It needs only `python3`, which comes with Xcode's command line
 tools.
 
-To review the Pull requests view's and the Settings window's states
+To review the Pull requests view's, the Settings window's and the command
+palette's states
 visually, render them off-screen in dark and light mode. The renders are a test that's skipped unless
 `NEXUS_RENDER_DIR` names a folder outside the repo. From this folder:
 
@@ -78,6 +81,32 @@ TEST_RUNNER_NEXUS_RENDER_DIR=/tmp/nexus-renders xcodebuild -project Nexus.xcodep
 
 The sidebar renders blank there: the off-screen capture doesn't draw its
 material.
+
+## Command palette
+
+⌘K opens the command palette from anywhere in the app, and : opens it when no
+text field has focus. It follows the Command palette pattern in
+[`DESIGN.md`](../../DESIGN.md): it finds every sidebar screen, the current
+screen's actions and the app's actions with their shortcuts, and the items
+views have loaded, such as open pull requests by title, repo or number. ↑ ↓ or
+⌃p ⌃n move, ↵ runs the selected row, tab shows the selected item's actions,
+and esc closes it. With an empty query it lists the last 5 items opened, kept
+across launches, and the current screen's actions.
+
+A view adds its items and actions in its own files with `paletteSource`,
+without changing the palette:
+
+```swift
+.paletteSource("agents", screen: .agents,
+    items: { model.agents.map { agent in .item(…) } },
+    actions: { [.action("agents/new", title: "New Agent", systemImage: "plus", shortcut: "⌘N") { … }] })
+```
+
+The closures run each time the palette opens, so they read the view's current
+data. Actions of a source with a `screen` show only on that screen; leave the
+screen out for actions that work everywhere, as `AppPaletteActions` does for
+Settings. Items show on every screen. See `PullRequestPalette` for a full
+example.
 
 ## GitHub sign-in
 

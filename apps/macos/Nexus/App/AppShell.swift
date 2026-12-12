@@ -5,9 +5,11 @@ struct AppShell: View {
     // Views' models live as long as the window, so switching away and back
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
+    @State private var palette: PaletteRegistry
 
-    init(pullRequests: PullRequestsModel = PullRequestsModel()) {
+    init(pullRequests: PullRequestsModel = PullRequestsModel(), palette: PaletteRegistry = PaletteRegistry()) {
         _pullRequests = State(initialValue: pullRequests)
+        _palette = State(initialValue: palette)
     }
 
     var body: some View {
@@ -24,6 +26,8 @@ struct AppShell: View {
                 .background(Color.background)
         }
         .focusedSceneValue(\.navigate, NavigateAction { navigation.selection = $0 })
+        .appPaletteActions()
+        .commandPalette(palette, selection: $navigation.selection)
     }
 
     @ViewBuilder private var detail: some View {
