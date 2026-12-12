@@ -28,10 +28,13 @@ Builds are signed to run locally, so no Apple developer team is needed.
 | Path | What it is |
 |---|---|
 | `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target and a shared `Nexus` scheme |
-| `Nexus/App/` | The app, its window (a sidebar of views) and its menu commands |
+| `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
-| `Nexus/GitHub/` | The GitHub client and the `gh` token lookup |
+| `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
+| `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
+| `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
+| `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
@@ -64,8 +67,8 @@ The script reads the tokens through `nexus.resolver.json` once per
 appearance. It needs only `python3`, which comes with Xcode's command line
 tools.
 
-To review the Pull requests view's states visually, render them off-screen
-in dark and light mode. The renders are a test that's skipped unless
+To review the Pull requests view's and the Settings window's states
+visually, render them off-screen in dark and light mode. The renders are a test that's skipped unless
 `NEXUS_RENDER_DIR` names a folder outside the repo. From this folder:
 
 ```sh
@@ -85,3 +88,42 @@ Install `gh` and run `gh auth login` once. Nexus looks for `gh` on `PATH`,
 then in `/opt/homebrew/bin` and `/usr/local/bin`.
 
 Running `gh` from the app means the App Sandbox is off for now.
+
+## Settings
+
+⌘, opens the Settings window. It's one page of sections, following the
+Settings pattern in [`DESIGN.md`](../../DESIGN.md). To add settings for a new
+area, add a `SettingsSection` of `SettingsRow`s to `SettingsView`.
+
+## Comment notifications
+
+While Nexus runs, it checks GitHub about once a minute and sends a macOS
+notification when someone else:
+
+- comments on, or reviews, a PR you opened;
+- replies on a PR where you've commented, including in a review thread;
+- mentions you in a PR.
+
+It reads `GET /notifications` with GitHub's `ETag` and `Last-Modified`, so an
+unchanged feed is a 304 that doesn't count against the rate limit. It waits as
+long as GitHub's `X-Poll-Interval` says (at least a minute), and for each
+changed PR fetches its conversation comments, review comments and reviews.
+Your own comments and anything from before launch never notify. More than
+three new comments in one check become one summary, such as "5 new comments on
+3 PRs". Clicking a notification opens the comment on GitHub; the summary opens
+github.com/notifications. Nexus never marks notifications as read.
+
+Settings has the **Alert style**: Beep (a banner and a sound), Speak (a banner
+read aloud with the Spoken Content voice) or Silent (a banner only). Beep is
+the default. Settings also shows whether macOS allows Nexus's notifications,
+with a link to System Settings when it doesn't, and a button to send a test
+notification.
+
+Other features that alert use the same `Notifier` and alert style: give it
+an `Alert` with a title, body, spoken text and link.
+
+To see each check, stream the debug log:
+
+```sh
+log stream --level debug --predicate 'subsystem == "com.pmpp.Nexus"'
+```

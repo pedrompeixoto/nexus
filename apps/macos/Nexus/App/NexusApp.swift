@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct NexusApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+
     var body: some Scene {
         WindowGroup {
             if Self.isRunningTests {
@@ -15,9 +17,17 @@ struct NexusApp: App {
             SidebarCommands()
             AppCommands()
         }
+
+        Settings {
+            SettingsView(
+                alertSettings: appDelegate.alertSettings,
+                notifier: appDelegate.notifier,
+                commentWatcher: appDelegate.commentWatcher
+            )
+        }
     }
 
-    private static var isRunningTests: Bool {
+    static var isRunningTests: Bool {
         let environment = ProcessInfo.processInfo.environment
         return environment["XCTestConfigurationFilePath"] != nil
             || environment["XCTestBundlePath"] != nil
