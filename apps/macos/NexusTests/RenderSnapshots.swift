@@ -74,6 +74,7 @@ extension RenderSnapshots {
                     apply(model)
                     let palette = NSHostingView(rootView: CommandPaletteView(
                         model: model,
+                        width: CommandPaletteController.width(in: window),
                         maxResultsHeight: CommandPaletteController.maxResultsHeight(in: window),
                         onKey: { _ in },
                         onRun: { _ in }

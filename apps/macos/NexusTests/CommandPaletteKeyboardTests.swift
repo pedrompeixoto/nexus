@@ -71,6 +71,25 @@ struct CommandPaletteKeyboardTests {
         harness.controller.close()
     }
 
+    @Test func thePaletteNarrowsToFitANarrowWindow() throws {
+        #expect(CommandPaletteController.width(forContentWidth: 900) == Size.palette)
+        #expect(CommandPaletteController.width(forContentWidth: Size.palette + 2 * Spacing.lg) == Size.palette)
+        #expect(CommandPaletteController.width(forContentWidth: 400) == 400 - 2 * Spacing.lg)
+
+        let wide = try Harness()
+        wide.controller.open()
+        #expect(wide.window.childWindows?.first?.frame.width == Size.palette)
+        wide.controller.close()
+
+        let narrow = try Harness(width: 400)
+        narrow.controller.open()
+        let panel = try #require(narrow.window.childWindows?.first)
+        #expect(panel.frame.width == 400 - 2 * Spacing.lg)
+        #expect(panel.frame.minX >= narrow.window.frame.minX)
+        #expect(panel.frame.maxX <= narrow.window.frame.maxX)
+        narrow.controller.close()
+    }
+
     @Test func typingFiltersAndTabShowsTheItemsActions() throws {
         let harness = try Harness()
         harness.controller.open()
@@ -118,9 +137,9 @@ private struct Harness {
     let controller: CommandPaletteController
     let log = Log()
 
-    init() throws {
+    init(width: CGFloat = 900) throws {
         window = NSWindow(
-            contentRect: CGRect(x: -30000, y: -30000, width: 900, height: 600),
+            contentRect: CGRect(x: -30000, y: -30000, width: width, height: 600),
             styleMask: [.titled, .resizable],
             backing: .buffered,
             defer: false

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CommandPaletteView: View {
     @Bindable var model: CommandPaletteModel
+    var width = Size.palette
     var maxResultsHeight: CGFloat = .infinity
     let onKey: (PaletteKey) -> Void
     let onRun: (PaletteRow) -> Void
@@ -17,7 +18,7 @@ struct CommandPaletteView: View {
             divider
             footer
         }
-        .frame(width: Size.palette)
+        .frame(width: width)
         .background(Color.surface)
         .clipShape(RoundedRectangle(cornerRadius: Radius.lg))
         .overlay {

@@ -86,6 +86,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         panel.appearance = window.effectiveAppearance
         let host = NSHostingView(rootView: CommandPaletteView(
             model: model,
+            width: Self.width(in: window),
             maxResultsHeight: Self.maxResultsHeight(in: window),
             onKey: { [weak self] in self?.handle($0) },
             onRun: { [weak self] row in self?.run(row) }
@@ -131,6 +132,14 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     static func frame(for size: CGSize, in window: NSWindow) -> NSRect {
         let top = window.frame.minY + window.contentLayoutRect.maxY - Spacing.xxl
         return NSRect(x: window.frame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
+    }
+
+    static func width(in window: NSWindow) -> CGFloat {
+        width(forContentWidth: window.contentLayoutRect.width)
+    }
+
+    static func width(forContentWidth contentWidth: CGFloat) -> CGFloat {
+        max(min(Size.palette, contentWidth - 2 * Spacing.lg), 0)
     }
 
     static func maxResultsHeight(in window: NSWindow) -> CGFloat {
