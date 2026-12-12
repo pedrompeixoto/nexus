@@ -78,6 +78,34 @@ struct GHCLITests {
         #expect(runner.wasCancelled)
     }
 
+    @Test(arguments: [CancellationError() as any Error, URLError(.cancelled)])
+    func cancelledRunnerRethrowsCancellation(error: any Error) async {
+        let gh = cli(executables: ["/usr/local/bin/gh"], runner: FakeProcessRunner(.failure(error)))
+        await #expect(throws: CancellationError.self) { try await gh.token() }
+    }
+
+    @Test func cancellingTheCallerStopsGhAndRethrowsCancellation() async {
+        let runner = HangingProcessRunner()
+        var gh = GHCLI(
+            environment: ["PATH": "/usr/bin"],
+            isExecutableFile: { $0 == "/opt/homebrew/bin/gh" },
+            runner: runner
+        )
+        gh.timeout = .seconds(60)
+        let start = ContinuousClock.now
+        let task = Task { try await gh.token() }
+        try? await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+
+        #expect(ContinuousClock.now - start < .seconds(5))
+        for _ in 0 ..< 100 where !runner.wasCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(runner.wasCancelled)
+    }
+
     @Test func timeoutStopsARealProcess() async {
         let start = ContinuousClock.now
         await #expect(throws: TimeoutError.self) {
@@ -132,6 +160,12 @@ struct GitHubClientTests {
         } throws: { error in
             if case .network = error as? GitHubError { true } else { false }
         }
+    }
+
+    @Test(arguments: [URLError(.cancelled) as any Error, CancellationError()])
+    func cancelledRequestRethrowsCancellation(error: any Error) async {
+        let transport = FakeTransport { _ in throw error }
+        await #expect(throws: CancellationError.self) { try await request(transport) }
     }
 
     @Test func rejectedTokenIsNotLoggedIn() async {

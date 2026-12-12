@@ -76,6 +76,37 @@ struct PullRequestsModelTests {
         #expect(model.partialErrors.isEmpty)
     }
 
+    @Test(arguments: [CancellationError() as any Error, URLError(.cancelled)])
+    func cancelledRefreshKeepsEverything(cancellation: any Error) async {
+        let model = PullRequestsModel(loader: AnyErrorLoader([
+            .success(sections(["a"], partialErrors: ["SAML"])),
+            .failure(cancellation),
+        ]))
+        await model.refresh()
+        let updated = model.lastUpdated
+
+        await model.refresh()
+
+        #expect(model.error == nil)
+        #expect(model.rows.map(\.id) == ["a"])
+        #expect(model.partialErrors == ["SAML"])
+        #expect(model.lastUpdated == updated)
+    }
+
+    @Test func cancelledFirstLoadLoadsAgainNextTime() async {
+        let model = PullRequestsModel(loader: AnyErrorLoader([
+            .failure(CancellationError()),
+            .success(sections(["a"])),
+        ]))
+        await model.loadIfNeeded()
+        #expect(model.error == nil)
+        #expect(model.sections == nil)
+
+        await model.loadIfNeeded()
+
+        #expect(model.rows.map(\.id) == ["a"])
+    }
+
     @Test func movesAndClampsTheSelection() async {
         let model = PullRequestsModel(loader: FakeLoader([.success(sections(["a", "b", "c"]))]))
         await model.refresh()

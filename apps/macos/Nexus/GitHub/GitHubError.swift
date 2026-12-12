@@ -15,3 +15,9 @@ nonisolated enum GitHubError: Error, Equatable, Sendable {
         }
     }
 }
+
+/// URLSession reports a cancelled task as `URLError(.cancelled)`, not as
+/// `CancellationError`.
+nonisolated func isCancellation(_ error: any Error) -> Bool {
+    error is CancellationError || (error as? URLError)?.code == .cancelled
+}

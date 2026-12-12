@@ -43,10 +43,10 @@ final class PullRequestsModel {
             selection = Self.reconcile(selection: selection, oldOrder: oldOrder, newOrder: loaded.sections.all.map(\.id))
             error = nil
             lastUpdated = now()
+        } catch let failure where isCancellation(failure) {
+            // The view went away mid-load; keep what we had.
         } catch let failure as GitHubError {
             error = failure
-        } catch is CancellationError {
-            // The view went away mid-load; keep what we had.
         } catch {
             self.error = .api(error.localizedDescription)
         }

@@ -46,6 +46,7 @@ nonisolated struct GitHubClient: Sendable {
         do {
             (data, response) = try await transport.send(request)
         } catch {
+            if isCancellation(error) || Task.isCancelled { throw CancellationError() }
             throw GitHubError.network(error.localizedDescription)
         }
         return try Self.decode(data, response: response)

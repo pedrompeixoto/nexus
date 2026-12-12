@@ -65,6 +65,20 @@ final class FakeLoader: PullRequestLoading {
     }
 }
 
+/// Unlike `FakeLoader`, can throw errors that aren't `GitHubError`, such as
+/// cancellation.
+final class AnyErrorLoader: PullRequestLoading {
+    private let results: Mutex<[Result<PullRequestLoad, any Error>]>
+
+    init(_ results: [Result<PullRequestLoad, any Error>]) {
+        self.results = Mutex(results)
+    }
+
+    func load() async throws -> PullRequestLoad {
+        try results.withLock { $0.removeFirst() }.get()
+    }
+}
+
 final class HangingProcessRunner: ProcessRunning {
     private let cancelled = Mutex(false)
 

@@ -40,9 +40,9 @@ nonisolated struct GHCLI: GitHubTokenProviding {
             result = try await withTimeout(timeout) {
                 try await runner.run(gh, arguments: ["auth", "token", "--hostname", "github.com"], environment: environment)
             }
-        } catch is TimeoutError {
-            throw GitHubError.ghTimedOut
         } catch {
+            if isCancellation(error) || Task.isCancelled { throw CancellationError() }
+            if error is TimeoutError { throw GitHubError.ghTimedOut }
             throw GitHubError.ghNotInstalled
         }
         let token = String(decoding: result.standardOutput, as: UTF8.self)
