@@ -78,6 +78,89 @@ nonisolated struct GitHubClient: Sendable {
     }
 }
 
+/// What to send back to GitHub so it can answer 304 Not Modified. GitHub
+/// leaves out `Last-Modified` on some responses, such as an empty
+/// `/notifications`, but always sends an `ETag`, so keep both.
+nonisolated struct CacheValidators: Equatable, Sendable {
+    var lastModified: String?
+    var etag: String?
+}
+
+/// A REST `GET` response. A 304 has no body and, as GitHub documents, doesn't
+/// count against the rate limit.
+nonisolated struct RESTResponse: Equatable, Sendable {
+    let body: Data?
+    let validators: CacheValidators
+    /// In seconds.
+    let pollInterval: Int?
+
+    var isNotModified: Bool { body == nil }
+}
+
+nonisolated extension GitHubClient {
+    static let restBase = URL(string: "https://api.github.com")!
+
+    func get(_ url: URL, token: String, validators: CacheValidators? = nil) async throws -> RESTResponse {
+        // Without this, URLSession can answer from its own cache and turn
+        // GitHub's 304 into a 200 with an old body.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Nexus", forHTTPHeaderField: "User-Agent")
+        if let lastModified = validators?.lastModified {
+            request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
+        }
+        if let etag = validators?.etag {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport.send(request)
+        } catch {
+            if isCancellation(error) || Task.isCancelled { throw CancellationError() }
+            throw GitHubError.network(error.localizedDescription)
+        }
+        let pollInterval = response.value(forHTTPHeaderField: "X-Poll-Interval").flatMap { Int($0) }
+        let received = CacheValidators(
+            lastModified: response.value(forHTTPHeaderField: "Last-Modified"),
+            etag: response.value(forHTTPHeaderField: "ETag")
+        )
+        switch response.statusCode {
+        case 304:
+            let kept = CacheValidators(
+                lastModified: received.lastModified ?? validators?.lastModified,
+                etag: received.etag ?? validators?.etag
+            )
+            return RESTResponse(body: nil, validators: kept, pollInterval: pollInterval)
+        case 200 ..< 300:
+            return RESTResponse(body: data, validators: received, pollInterval: pollInterval)
+        case 401:
+            throw GitHubError.notLoggedIn
+        default:
+            let message = (try? JSONDecoder().decode(RESTError.self, from: data))?.message
+            throw GitHubError.api("GitHub returned HTTP \(response.statusCode)" + (message.map { ": \($0)" } ?? "."))
+        }
+    }
+
+    func get<Response: Decodable & Sendable>(_ url: URL, token: String, as _: Response.Type = Response.self) async throws -> Response {
+        let response = try await get(url, token: token)
+        return try Self.decodeREST(response.body ?? Data())
+    }
+
+    static func decodeREST<Response: Decodable>(_ data: Data, as _: Response.Type = Response.self) throws -> Response {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(Response.self, from: data)
+        } catch {
+            throw GitHubError.api("GitHub sent a response Nexus couldn't read.")
+        }
+    }
+}
+
 private nonisolated struct GraphQLRequest<Variables: Encodable>: Encodable {
     let query: String
     let variables: Variables

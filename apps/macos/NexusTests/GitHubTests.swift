@@ -208,3 +208,64 @@ struct GitHubClientTests {
         #expect(!GitHubError.api("x").isNotConnected)
     }
 }
+
+struct GitHubRESTTests {
+    private let url = URL(string: "https://api.github.com/notifications")!
+
+    private let sentValidators = CacheValidators(lastModified: "Fri, 11 Dec 2026 09:00:00 GMT", etag: "\"abc\"")
+
+    @Test func sendsTheTokenAndTheConditionalHeaders() async throws {
+        let transport = FakeTransport.responses({ _ in
+            .init(body: "[]", headers: ["Last-Modified": "Sat, 12 Dec 2026 10:00:00 GMT", "ETag": "\"def\"", "X-Poll-Interval": "60"])
+        })
+        let response = try await GitHubClient(transport: transport).get(url, token: "secret", validators: sentValidators)
+
+        #expect(response.body == Data("[]".utf8))
+        #expect(response.validators == CacheValidators(lastModified: "Sat, 12 Dec 2026 10:00:00 GMT", etag: "\"def\""))
+        #expect(response.pollInterval == 60)
+        let sent = try #require(transport.recordedRequests.first)
+        #expect(sent.httpMethod == "GET")
+        #expect(sent.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+        #expect(sent.value(forHTTPHeaderField: "If-Modified-Since") == "Fri, 11 Dec 2026 09:00:00 GMT")
+        #expect(sent.value(forHTTPHeaderField: "If-None-Match") == "\"abc\"")
+        #expect(sent.cachePolicy == .reloadIgnoringLocalCacheData)
+    }
+
+    @Test func notModifiedHasNoBodyAndKeepsTheValidators() async throws {
+        let transport = FakeTransport.responses({ _ in .init(body: "", status: 304, headers: ["X-Poll-Interval": "120"]) })
+        let response = try await GitHubClient(transport: transport).get(url, token: "t", validators: sentValidators)
+
+        #expect(response.isNotModified)
+        #expect(response.validators == sentValidators)
+        #expect(response.pollInterval == 120)
+    }
+
+    @Test func withoutValidatorsThereAreNoConditionalHeaders() async throws {
+        let transport = FakeTransport(json: "[]")
+        _ = try await GitHubClient(transport: transport).get(url, token: "t")
+        let sent = try #require(transport.recordedRequests.first)
+        #expect(sent.value(forHTTPHeaderField: "If-Modified-Since") == nil)
+        #expect(sent.value(forHTTPHeaderField: "If-None-Match") == nil)
+    }
+
+    @Test func cancelledRequestIsACancellationNotANetworkError() async {
+        let transport = FakeTransport { _ in throw URLError(.cancelled) }
+        await #expect(throws: CancellationError.self) {
+            try await GitHubClient(transport: transport).get(url, token: "t")
+        }
+    }
+
+    @Test func errorsMatchTheGraphQLClient() async {
+        await #expect(throws: GitHubError.notLoggedIn) {
+            try await GitHubClient(transport: FakeTransport(status: 401, json: #"{"message":"Bad credentials"}"#)).get(url, token: "t")
+        }
+        await #expect(throws: GitHubError.api("GitHub returned HTTP 403: API rate limit exceeded")) {
+            try await GitHubClient(transport: FakeTransport(status: 403, json: #"{"message":"API rate limit exceeded"}"#)).get(url, token: "t")
+        }
+        await #expect {
+            try await GitHubClient(transport: FakeTransport { _ in throw URLError(.timedOut) }).get(url, token: "t")
+        } throws: { error in
+            if case .network = error as? GitHubError { true } else { false }
+        }
+    }
+}
