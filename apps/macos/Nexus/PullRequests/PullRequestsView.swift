@@ -4,6 +4,7 @@ import SwiftUI
 struct PullRequestsView: View {
     let model: PullRequestsModel
 
+    @Environment(\.paletteRegistry) private var palette
     @FocusState private var listFocused: Bool
     @State private var keys = ListKeys()
     @State private var copiedLink = false
@@ -19,6 +20,14 @@ struct PullRequestsView: View {
         .task { await model.loadIfNeeded() }
         .focusedSceneValue(\.refresh, ViewAction(perform: refresh))
         .focusedSceneValue(\.copyLink, model.selectedPullRequest.map { pr in ViewAction { copyLink(pr) } })
+        .paletteSource(
+            "pullRequests",
+            screen: .pullRequests,
+            items: { PullRequestPalette.items(model.rows, open: open, copyLink: copyLink) },
+            actions: {
+                PullRequestPalette.actions(selected: model.selectedPullRequest, refresh: refresh, open: open, copyLink: copyLink)
+            }
+        )
     }
 
     private var header: some View {
@@ -135,6 +144,7 @@ struct PullRequestsView: View {
     }
 
     private func open(_ pr: PullRequest) {
+        palette?.recents.add(pr.paletteID)
         NSWorkspace.shared.open(pr.url)
     }
 
