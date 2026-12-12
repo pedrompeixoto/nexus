@@ -174,3 +174,44 @@ func prNode(
         "commits":{"nodes":[{"commit":{"statusCheckRollup":\(rollupJSON)}}]}}
         """
 }
+
+final class FakeBannerCenter: BannerCenter {
+    struct Post: Equatable {
+        let alert: Alert
+        let withSound: Bool
+    }
+
+    var current: BannerSettings
+    var afterRequest: NotificationPermission = .allowed
+    var postError: (any Error)?
+    private(set) var posts: [Post] = []
+    private(set) var requestCount = 0
+
+    init(_ permission: NotificationPermission = .allowed, playsSound: Bool = true) {
+        current = BannerSettings(permission: permission, playsSound: playsSound)
+    }
+
+    func settings() async -> BannerSettings { current }
+
+    func requestPermission() async {
+        requestCount += 1
+        current.permission = afterRequest
+    }
+
+    func post(_ alert: Alert, withSound: Bool) async throws {
+        if let postError { throw postError }
+        posts.append(Post(alert: alert, withSound: withSound))
+    }
+}
+
+final class FakeSpeaker: Speaking {
+    private(set) var spoken: [String] = []
+    func speak(_ text: String) { spoken.append(text) }
+}
+
+final class MemoryStore: SettingsStore, @unchecked Sendable {
+    private var values: [String: Any] = [:]
+
+    func string(forKey key: String) -> String? { values[key] as? String }
+    func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
