@@ -18,7 +18,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .pullRequests: "arrow.triangle.pull"
-        case .agents: "terminal"
+        case .agents: "sparkles"
         }
     }
 
