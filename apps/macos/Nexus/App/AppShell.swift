@@ -5,9 +5,12 @@ struct AppShell: View {
     // Views' models live as long as the window, so switching away and back
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
+    let dotfiles: DotfilesModel
 
-    init(pullRequests: PullRequestsModel = PullRequestsModel()) {
+    init(pullRequests: PullRequestsModel = PullRequestsModel(), dotfiles: DotfilesModel, selection: SidebarItem = .pullRequests) {
         _pullRequests = State(initialValue: pullRequests)
+        self.dotfiles = dotfiles
+        _navigation = State(initialValue: AppNavigation(selection: selection))
     }
 
     var body: some View {
@@ -30,6 +33,8 @@ struct AppShell: View {
         switch navigation.selection {
         case .pullRequests, nil:
             PullRequestsView(model: pullRequests)
+        case .dotfiles:
+            DotfilesView(model: dotfiles)
         }
     }
 }

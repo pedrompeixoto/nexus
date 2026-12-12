@@ -17,6 +17,54 @@ struct RenderSnapshots {
         try await renderAll(to: folder)
     }
 
+    @Test func renderDotfiles() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for state in DotfilesRenderState.all {
+            for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                let model = try await state.model()
+                let shell = AppShell(
+                    pullRequests: PullRequestsModel(loader: FakeLoader([])),
+                    dotfiles: model,
+                    selection: .dotfiles
+                )
+                let png = try await render(shell, appearance: appearance)
+                model.cancel()
+                try png.write(to: folder.appendingPathComponent("dotfiles-\(state.name)-\(mode).png"))
+            }
+        }
+    }
+
+    @Test func renderSettingsWithDotfiles() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, String, String, String)] = [
+            ("empty", "", "~/dotfiles", "install.sh"),
+            ("filled", "git@github.com:you/dotfiles.git", "~/dotfiles", "install.sh"),
+            ("invalid", "dotfiles", "dotfiles", "../install.sh"),
+        ]
+        for (name, url, path, script) in states {
+            for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                let settings = AlertSettings(store: MemoryStore())
+                let notifier = Notifier(settings: settings, center: FakeBannerCenter(.allowed), speaker: FakeSpeaker(), beep: {})
+                await notifier.refreshPermission()
+                let watcher = CommentWatcher(
+                    notifier: notifier,
+                    tokenProvider: CountingTokenProvider(),
+                    client: GitHubClient(transport: FakeTransport(json: "[]"))
+                )
+                let dotfiles = DotfilesSettings(store: MemoryStore(), home: DotfilesRenderState.home)
+                dotfiles.repositoryURL = url
+                dotfiles.folder = path
+                dotfiles.setupScript = script
+                let view = SettingsView(alertSettings: settings, notifier: notifier, commentWatcher: watcher, dotfilesSettings: dotfiles)
+                    .ignoresSafeArea()
+                let png = try await render(view, appearance: appearance, size: nil)
+                try png.write(to: folder.appendingPathComponent("settings-dotfiles-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     @Test func renderSettings() async throws {
         let folder = try #require(RenderOutput.directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -39,7 +87,12 @@ struct RenderSnapshots {
                 )
                 await watcher.check()
                 // The render window has a full-size content view; a Settings window's title bar sits above its content.
-                let view = SettingsView(alertSettings: settings, notifier: notifier, commentWatcher: watcher).ignoresSafeArea()
+                let view = SettingsView(
+                    alertSettings: settings,
+                    notifier: notifier,
+                    commentWatcher: watcher,
+                    dotfilesSettings: DotfilesSettings(store: MemoryStore())
+                ).ignoresSafeArea()
                 let png = try await render(view, appearance: appearance, size: nil)
                 try png.write(to: folder.appendingPathComponent("settings-\(name)-\(mode).png"))
             }
@@ -83,7 +136,7 @@ extension RenderSnapshots {
                 let model = PullRequestsModel(loader: FakeLoader(results))
                 for _ in results { await model.refresh() }
                 if let selection { model.selection = selection }
-                let png = try await render(AppShell(pullRequests: model), appearance: appearance)
+                let png = try await render(AppShell(pullRequests: model, dotfiles: DotfilesModel(settings: DotfilesSettings(store: MemoryStore()), store: MemoryStore())), appearance: appearance)
                 try png.write(to: folder.appendingPathComponent("\(name)-\(mode).png"))
             }
         }
@@ -176,4 +229,137 @@ private enum Fixtures {
     )
 
     static let load = PullRequestLoad(sections: sections)
+}
+
+private struct DotfilesRenderState {
+    static let home = URL(fileURLWithPath: "/Users/you")
+    static let url = "git@github.com:you/dotfiles.git"
+    static let repo: [String: DotfilesItem] = ["/Users/you/dotfiles": .folder, "/Users/you/dotfiles/install.sh": .file]
+    static let clean: [String: FakeShell.Reply] = [
+        "git rev-parse --show-toplevel": .init(output: "/Users/you/dotfiles\n"),
+        "git remote get-url origin": .init(output: url + "\n"),
+        "git fetch": .init(output: "From github.com:you/dotfiles\n   3f2a1c9..8d4e7b2  main       -> origin/main\n"),
+        "git rev-list --left-right --count 'HEAD...@{upstream}'": .init(output: "0\t2\n"),
+        "git merge --ff-only '@{upstream}'": .init(output: "Updating 3f2a1c9..8d4e7b2\nFast-forward\n zshrc     | 4 +++-\n gitconfig | 1 +\n 2 files changed, 4 insertions(+), 1 deletion(-)\n"),
+        "exec /bin/zsh ./install.sh": .init(output: script),
+    ]
+    static let script = """
+        Linking ~/.zshrc
+        Linking ~/.gitconfig
+        Linking ~/.config/ghostty/config
+        \u{1B}[32mInstalling Homebrew bundle\u{1B}[0m
+        Using git
+        Using gh
+        Using mise
+        `brew bundle` complete! 3 Brewfile dependencies now installed.
+        Done.
+
+        """
+
+    let name: String
+    var url = DotfilesRenderState.url
+    var files: [String: DotfilesItem] = DotfilesRenderState.repo
+    var replies: [String: FakeShell.Reply] = DotfilesRenderState.clean
+    var runs = true
+    var lastRun: DotfilesRun?
+    var holdOn: String?
+    var launchError = false
+
+    @MainActor
+    func model() async throws -> DotfilesModel {
+        let store = MemoryStore()
+        if let lastRun { store.set(try JSONEncoder().encode(lastRun), forKey: DotfilesModel.lastRunKey) }
+        let settings = DotfilesSettings(store: MemoryStore(), home: Self.home)
+        settings.repositoryURL = url
+        let shell: any StreamingProcessRunning = if let holdOn {
+            HoldingShell(replies: replies, holdOn: holdOn)
+        } else {
+            FakeShell(replies, launchError: launchError ? CocoaError(.fileNoSuchFile) : nil)
+        }
+        let setup = DotfilesSetup(runner: shell, fileSystem: FakeFileSystem(files), environment: ["SHELL": "/bin/zsh"], accountShell: nil)
+        let model = DotfilesModel(settings: settings, setup: setup, store: store, now: { Date().addingTimeInterval(-90) })
+        if holdOn != nil {
+            model.start()
+            for _ in 0 ..< 200 where model.log.lines.count < 14 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        } else if runs {
+            await model.run()
+        }
+        return model
+    }
+
+    static func with(_ name: String, _ overrides: [String: FakeShell.Reply]) -> DotfilesRenderState {
+        DotfilesRenderState(name: name, replies: clean.merging(overrides) { $1 })
+    }
+
+    static let all: [DotfilesRenderState] = [
+        DotfilesRenderState(name: "no-url", url: "", runs: false),
+        DotfilesRenderState(name: "never-run", runs: false),
+        DotfilesRenderState(
+            name: "idle-last-run",
+            runs: false,
+            lastRun: DotfilesRun(finishedAt: Date().addingTimeInterval(-3 * 3600), outcome: .succeeded, syncMode: .pull)
+        ),
+        DotfilesRenderState(name: "running", holdOn: "exec /bin/zsh ./install.sh"),
+        DotfilesRenderState(name: "success"),
+        DotfilesRenderState(
+            name: "success-clone",
+            files: ["/Users/you/dotfiles/install.sh": .file],
+            replies: clean.merging([
+                "git clone -- git@github.com:you/dotfiles.git /Users/you/dotfiles": .init(output: "Cloning into '/Users/you/dotfiles'...\n"),
+            ]) { $1 }
+        ),
+        with("not-a-repo", ["git rev-parse --show-toplevel": .init(exitCode: 128, output: "fatal: not a git repository (or any of the parent directories): .git\n")]),
+        with("inside-another-repo", ["git rev-parse --show-toplevel": .init(output: "/Users/you\n")]),
+        with("no-origin", ["git remote get-url origin": .init(exitCode: 2, output: "error: No such remote 'origin'\n")]),
+        with("remote-mismatch", ["git remote get-url origin": .init(output: "git@github.com:someone-else/dotfiles.git\n")]),
+        with("dirty", ["git status --porcelain": .init(output: " M zshrc\n M gitconfig\n?? notes.md\n")]),
+        with("diverged", ["git rev-list --left-right --count 'HEAD...@{upstream}'": .init(output: "1\t2\n")]),
+        with("no-upstream", ["git rev-list --left-right --count 'HEAD...@{upstream}'": .init(exitCode: 128, output: "fatal: no upstream configured for branch 'main'\n")]),
+        DotfilesRenderState(
+            name: "clone-failed",
+            files: [:],
+            replies: ["git clone -- git@github.com:you/dotfiles.git /Users/you/dotfiles": .init(
+                exitCode: 128,
+                output: "Cloning into '/Users/you/dotfiles'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+            )]
+        ),
+        with("fetch-failed", ["git fetch": .init(exitCode: 128, output: "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.\n")]),
+        with("pull-failed", ["git merge --ff-only '@{upstream}'": .init(exitCode: 128, output: "fatal: cannot lock ref 'HEAD': Unable to create '/Users/you/dotfiles/.git/HEAD.lock': File exists.\n")]),
+        DotfilesRenderState(name: "script-missing", files: ["/Users/you/dotfiles": .folder]),
+        with("script-failed", ["exec /bin/zsh ./install.sh": .init(exitCode: 1, output: "Linking ~/.zshrc\nsudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\nsudo: a password is required\n")]),
+        with("check-failed", ["git status --porcelain": .init(exitCode: 128, output: "fatal: detected dubious ownership in repository at '/Users/you/dotfiles'\n")]),
+        DotfilesRenderState(name: "shell-failed", files: ["/Users/you/dotfiles/install.sh": .file], launchError: true),
+    ]
+}
+
+/// Answers like `FakeShell`, but never finishes `holdOn`, so the view stays
+/// mid-run.
+private final class HoldingShell: StreamingProcessRunning {
+    let replies: [String: FakeShell.Reply]
+    let holdOn: String
+
+    init(replies: [String: FakeShell.Reply], holdOn: String) {
+        self.replies = replies
+        self.holdOn = holdOn
+    }
+
+    func stream(
+        _ executable: URL,
+        arguments: [String],
+        environment: [String: String],
+        currentDirectory: URL,
+        output: @escaping @Sendable (Data) -> Void
+    ) async throws -> Int32 {
+        let command = FakeShell.Call(executable: executable, arguments: arguments, environment: environment, currentDirectory: currentDirectory).command
+        let reply = replies[command] ?? FakeShell.Reply()
+        if command == holdOn {
+            let partial = reply.output.split(separator: "\n").prefix(5).joined(separator: "\n") + "\n"
+            output(Data("\(DotfilesSetup.outputMarker)\n\(partial)".utf8))
+            try await Task.sleep(for: .seconds(3600))
+        }
+        output(Data("\(DotfilesSetup.outputMarker)\n\(reply.output)".utf8))
+        return reply.exitCode
+    }
 }

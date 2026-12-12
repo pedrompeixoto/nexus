@@ -6,12 +6,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let dotfilesSettings: DotfilesSettings
+    let dotfiles: DotfilesModel
     private var watching: Task<Void, Never>?
 
     override init() {
         alertSettings = AlertSettings()
         notifier = Notifier(settings: alertSettings)
         commentWatcher = CommentWatcher(notifier: notifier)
+        dotfilesSettings = DotfilesSettings()
+        dotfiles = DotfilesModel(settings: dotfilesSettings)
         super.init()
     }
 
@@ -24,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         watching?.cancel()
+        // Otherwise a running setup script outlives Nexus.
+        dotfiles.cancel()
     }
 }
 

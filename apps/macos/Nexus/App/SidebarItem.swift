@@ -4,18 +4,21 @@ import SwiftUI
 /// `AppShell.detail`.
 enum SidebarItem: String, CaseIterable, Identifiable {
     case pullRequests
+    case dotfiles
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .pullRequests: "Pull requests"
+        case .dotfiles: "Dotfiles"
         }
     }
 
     var systemImage: String {
         switch self {
         case .pullRequests: "arrow.triangle.pull"
+        case .dotfiles: "terminal"
         }
     }
 
@@ -31,5 +34,9 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
 @Observable
 final class AppNavigation {
-    var selection: SidebarItem? = .pullRequests
+    var selection: SidebarItem?
+
+    init(selection: SidebarItem? = .pullRequests) {
+        self.selection = selection
+    }
 }

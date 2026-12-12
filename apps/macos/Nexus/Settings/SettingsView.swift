@@ -5,10 +5,12 @@ struct SettingsView: View {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let dotfilesSettings: DotfilesSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xl) {
             NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher)
+            DotfilesSettingsSection(settings: dotfilesSettings)
         }
         .padding(Spacing.xxl)
         .frame(width: Size.settings)
