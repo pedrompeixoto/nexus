@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Generate the macOS app's Swift design tokens from design/tokens/.
-
-Reads the tokens through nexus.resolver.json (DTCG 2025.10 resolver module)
-once per appearance, checks that both appearances agree on everything but
-color, and writes Nexus/DesignSystem/Tokens.generated.swift.
-
-Usage:
-    generate_tokens.py           write the Swift file
-    generate_tokens.py --check   exit 1 if the Swift file is out of date
-
-Run it with `mise run tokens`. It needs only Python 3.9's standard library.
-"""
 
 import json
 import re
@@ -137,10 +125,6 @@ def dimension(value):
     return number(value["value"])
 
 
-def doc(description, indent="    "):
-    return indent + "/// " + description if description else ""
-
-
 FONT_WEIGHTS = {
     100: "ultraLight", 200: "thin", 300: "light", 400: "regular", 500: "medium",
     600: "semibold", 700: "bold", 800: "heavy", 900: "black",
@@ -196,8 +180,6 @@ def group(tokens, prefix):
 def dimension_enum(type_name, tokens, prefix):
     lines = ["nonisolated enum %s {" % type_name]
     for name, token in group(tokens, prefix):
-        if doc(token["description"]):
-            lines.append(doc(token["description"]))
         lines.append("    static let %s: CGFloat = %s" % (camel(name), dimension(token["value"])))
     lines.append("}")
     return "\n".join(lines)
@@ -234,8 +216,6 @@ def generate():
         "extension Color {",
     ]
     for name, token in group(light, "color"):
-        if doc(token["description"]):
-            out.append(doc(token["description"]))
         out.append(
             '    nonisolated static let %s = Color(nsColor: .nexusDynamic("%s", light: %s, dark: %s))'
             % (camel(name), name, rgb(token), rgb(dark["color." + name]))
@@ -260,8 +240,6 @@ def generate():
         "extension TextStyle {",
     ]
     for name, token in group(light, "font.style"):
-        if doc(token["description"]):
-            out.append(doc(token["description"]))
         out.append(text_style(name, token))
     out += [
         "}",
@@ -275,8 +253,6 @@ def generate():
         "nonisolated enum Opacity {",
     ]
     for name, token in group(light, "opacity"):
-        if doc(token["description"]):
-            out.append(doc(token["description"]))
         out.append("    static let %s: Double = %s" % (camel(name), number(token["value"])))
     out += ["}", ""]
     return "\n".join(out)

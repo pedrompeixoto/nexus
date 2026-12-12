@@ -149,7 +149,6 @@ struct PullRequestsView: View {
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        // Single-key shortcuts only: anything with ⌘, ⌥ or ⌃ goes to the menus.
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         let key: ListKeys.Key = switch press.key {
         case .upArrow: .upArrow

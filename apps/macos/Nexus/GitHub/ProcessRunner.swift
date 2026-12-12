@@ -9,7 +9,6 @@ nonisolated protocol ProcessRunning: Sendable {
     func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult
 }
 
-/// Cancelling the task stops the process.
 nonisolated struct SystemProcessRunner: ProcessRunning {
     @concurrent
     func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {

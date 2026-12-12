@@ -3,10 +3,8 @@ import Observation
 
 @Observable
 final class PullRequestsModel {
-    /// `nil` until the first load succeeds; kept when a later refresh fails.
     private(set) var sections: PullRequestSections?
     private(set) var error: GitHubError?
-    /// From the last successful load; a failed refresh keeps them.
     private(set) var partialErrors: [String] = []
     private(set) var isLoading = false
     private(set) var lastUpdated: Date?
@@ -64,9 +62,6 @@ final class PullRequestsModel {
     func selectFirst() { selection = rows.first?.id }
     func selectLast() { selection = rows.last?.id }
 
-    /// If the selected PR is gone, select the row now at its old position, so
-    /// the place in the list stays put. With no selection, select the first
-    /// row, so ↵ always does something.
     static func reconcile(selection: String?, oldOrder: [String], newOrder: [String]) -> String? {
         guard !newOrder.isEmpty else { return nil }
         guard let selection else { return newOrder.first }

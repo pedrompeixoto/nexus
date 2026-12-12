@@ -76,7 +76,6 @@ extension RenderSnapshots {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        // Let SwiftUI lay out, run onAppear and take focus.
         for _ in 0 ..< 10 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(50))

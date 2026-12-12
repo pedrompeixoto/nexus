@@ -40,7 +40,6 @@ struct ShortcutHint: View {
     }
 }
 
-/// Pair its color with a word or an icon, so meaning never depends on color alone.
 struct Badge: View {
     enum Variant {
         case neutral, accent, success, warning, error
@@ -97,7 +96,6 @@ struct NexusButtonStyle: ButtonStyle {
     }
 
     var variant: Variant
-    /// For row actions only, and never with `.primary`.
     var compact = false
 
     func makeBody(configuration: Configuration) -> some View {

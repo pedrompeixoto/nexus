@@ -32,8 +32,6 @@ nonisolated func withTimeout<T: Sendable>(
     }
 }
 
-/// Keeps the first result, whether it arrives before or after the
-/// continuation does.
 private nonisolated final class Race<T: Sendable>: Sendable {
     private struct State {
         var continuation: CheckedContinuation<T, any Error>?

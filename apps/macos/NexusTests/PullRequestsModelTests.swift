@@ -46,7 +46,6 @@ struct PullRequestsModelTests {
         await model.loadIfNeeded()
         #expect(model.sections == nil)
         #expect(model.error == .ghNotInstalled)
-        // A later load only happens on refresh.
         await model.loadIfNeeded()
         #expect(model.error == .ghNotInstalled)
     }
@@ -69,7 +68,6 @@ struct PullRequestsModelTests {
         await model.refresh()
         #expect(model.partialErrors == ["SAML"])
         #expect(model.rows.map(\.id) == ["a"])
-        // A failed refresh keeps the notice from the last load.
         await model.refresh()
         #expect(model.partialErrors == ["SAML"])
         await model.refresh()

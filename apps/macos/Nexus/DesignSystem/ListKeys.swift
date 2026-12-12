@@ -4,7 +4,6 @@ nonisolated enum ListCommand: Equatable, Sendable {
     case up, down, first, last, open, copy
 }
 
-/// Single-key shortcuts: only use it while no text field has focus.
 nonisolated struct ListKeys: Sendable {
     static let sequenceTimeout: TimeInterval = 1
 

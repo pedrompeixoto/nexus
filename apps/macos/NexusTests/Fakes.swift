@@ -65,8 +65,6 @@ final class FakeLoader: PullRequestLoading {
     }
 }
 
-/// Unlike `FakeLoader`, can throw errors that aren't `GitHubError`, such as
-/// cancellation.
 final class AnyErrorLoader: PullRequestLoading {
     private let results: Mutex<[Result<PullRequestLoad, any Error>]>
 

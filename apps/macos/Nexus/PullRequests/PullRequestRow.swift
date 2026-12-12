@@ -33,7 +33,6 @@ struct PullRequestRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle(isSelected: isSelected, showsFocus: showsFocus))
-        // The list moves the selection with the keyboard; rows aren't tab stops.
         .focusable(false)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
