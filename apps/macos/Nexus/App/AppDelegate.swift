@@ -6,12 +6,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let navigation = AppNavigation()
+    let agents: AgentsModel
+    let agentConnection = AgentConnection()
+    let agentPreferences = AgentPreferences()
     private var watching: Task<Void, Never>?
+    private var trackingAgents: Task<Void, Never>?
 
     override init() {
         alertSettings = AlertSettings()
         notifier = Notifier(settings: alertSettings)
         commentWatcher = CommentWatcher(notifier: notifier)
+        agents = AgentsModel(alerts: notifier)
         super.init()
     }
 
@@ -20,10 +26,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UNUserNotificationCenter.current().delegate = self
         watching = Task { await commentWatcher.run() }
         Task { await notifier.refreshPermission() }
+        agentConnection.installer.refreshIfInstalled()
+        agents.startListening()
+        trackingAgents = Task { await agents.run() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         watching?.cancel()
+        trackingAgents?.cancel()
+        agents.stopListening()
+    }
+
+    func showAgent(_ key: String) {
+        navigation.selection = .agents
+        agents.selection = key
+        NSApp.activate()
+        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+            // Opening the running app again makes SwiftUI reopen its main window.
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
+        }
     }
 }
 
@@ -41,6 +62,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
               let link = response.notification.request.content.userInfo[Alert.urlKey] as? String,
               let url = URL(string: link)
         else { return }
-        await MainActor.run { _ = NSWorkspace.shared.open(url) }
+        await MainActor.run {
+            if let key = AgentsModel.sessionKey(fromAlertURL: url) {
+                showAgent(key)
+            } else {
+                _ = NSWorkspace.shared.open(url)
+            }
+        }
     }
 }

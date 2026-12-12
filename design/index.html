@@ -146,6 +146,9 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .row .actions { display: none; gap: var(--space-xs); }
 .row:hover .actions, .row.is-selected .actions, .row:focus-within .actions { display: flex; }
 .row:hover .actions + .badge, .row.is-selected .actions + .badge, .row:focus-within .actions + .badge { display: none; }
+.row.child { padding-left: calc(var(--space-md) * 2 + var(--size-icon)); }
+.row.has-icon + .row.child::before { left: calc(var(--space-md) * 3 + var(--size-icon) * 2); }
+.row.attention::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: var(--size-focus-ring); background: var(--color-warning); }
 .sidebar .row { cursor: pointer; border-radius: var(--radius-md); --fill: transparent; background: var(--fill); }
 .sidebar .row:hover { background: color-mix(in srgb, var(--color-text-primary) var(--opacity-hover-pct), var(--fill)); }
 .sidebar .row.is-current { --fill: color-mix(in srgb, var(--color-accent) var(--opacity-tint-pct), transparent); }
@@ -162,6 +165,10 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .badge.error { color: var(--color-error); }
 .badge:not(.neutral) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
 
+/* Code block */
+.code-block { margin: 0; padding: var(--space-md); background: var(--color-background); border: var(--size-border) solid var(--color-border);
+  border-radius: var(--radius-md); font: var(--text-code); color: var(--color-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Shortcut hint */
 .kbd { display: inline-flex; align-items: center; justify-content: center; height: var(--size-badge); min-width: var(--size-badge);
   padding: 0 var(--space-xs); border-radius: var(--radius-sm); background: var(--color-background);
@@ -175,6 +182,9 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .settings-window .row .text > span:first-child { white-space: normal; }
 .status { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .status.warning { color: var(--color-warning); }
+.settings-window .field { width: var(--size-settings-field); }
+.settings-window .preview { flex-direction: column; align-items: stretch; }
+.settings-window .preview .trailing { justify-content: flex-end; }
 .segmented { display: inline-flex; height: var(--size-control); border: var(--size-border) solid var(--color-border-strong);
   border-radius: var(--radius-md); overflow: hidden; }
 .segmented button { border: none; height: 100%; padding: 0 var(--space-md); background: var(--color-surface); cursor: pointer; }
@@ -458,7 +468,7 @@ const SECTIONS = [
   ['Tokens', [['color', 'Color'], ['contrast', 'Contrast'], ['typography', 'Typography'], ['spacing', 'Spacing'],
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
-    ['badge', 'Badge'], ['shortcut-hint', 'Shortcut hint']]],
+    ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
   ['Patterns', [['command-palette', 'Command palette'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
@@ -612,7 +622,19 @@ function render() {
           <button class="btn secondary compact" tabindex="-1">Copy branch</button></span><span class="badge ${badge}">${label}</span></div>
       </div>`).join('')}
     </div>
-    <p class="caption secondary-text" style="margin-top: var(--space-sm)">Rows show their actions on hover and when selected with j and k.</p></section>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">Rows show their actions on hover and when selected with j and k.</p>
+    <div class="card list-card" style="margin-top: var(--space-md)"><div class="headline">Agents</div>
+      ${[
+        ['issue', 'nexus', 'Asking to use Bash: npm test', 'warning', `${icon('warning')}Needs me`, ' attention'],
+        ['branch', 'Explore', 'Reading DESIGN.md', 'accent', 'Working', ' child'],
+        ['issue', 'dotfiles', 'Finished its turn', 'success', 'Idle', ''],
+      ].map(([i, title, detail, badge, label, kind]) => `
+      <div class="row has-icon item${kind}" data-item data-copy="${title}" title="Click or press y to copy ${title}">${icon(i)}
+        <div class="text"><span>${title}</span><span class="caption secondary-text">${detail}</span></div>
+        <div class="trailing"><span class="badge ${badge}">${label}</span></div>
+      </div>`).join('')}
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">A row that needs attention has a warning bar and sorts first. A child row lines its icon up with its parent's title.</p></section>
 
   <section id="badge">${sectionHead('badge', 'Badge')}
     <div class="card flex">
@@ -620,6 +642,17 @@ function render() {
       <span class="badge success">${icon('check')}Passing</span><span class="badge warning">Needs review</span>
       <span class="badge error">${icon('x')}Failing</span>
     </div></section>
+
+  <section id="code-block">${sectionHead('code-block', 'Code block')}
+    <div class="card"><pre class="code-block">{
+  "hooks": [
+    {
+      "type": "command",
+      "command": "'/Users/example/Library/Application Support/Nexus/nexus-hook' claude-code",
+      "timeout": 2
+    }
+  ]
+}</pre></div></section>
 
   <section id="shortcut-hint">${sectionHead('shortcut-hint', 'Shortcut hint')}
     <div class="card flex">${['⌘K', '⇧⌘C', '⌘↵', 'esc', '/', 'gg', 'G', '⌃d'].map(kbd).join('')}</div></section>
@@ -640,6 +673,16 @@ function render() {
           <div class="trailing"><button class="btn primary">Open System Settings</button></div></div>
         <div class="row"><div class="text"><span>Test notification</span><span class="caption secondary-text">Sends a sample in the current alert style.</span></div>
           <div class="trailing"><button class="btn secondary">Send test</button></div></div>
+      </div>
+      <div class="headline" style="margin-top: var(--space-xl)">Agents</div>
+      <div class="card list-card">
+        <div class="row"><div class="text"><span>Claude Code</span><span class="caption secondary-text">Not connected.</span></div>
+          <div class="trailing"><button class="btn primary">Connect</button></div></div>
+        <div class="row preview"><div class="text"><span>Adds this hook to ~/.claude/settings.json</span></div>
+          <pre class="code-block">{ "type": "command", "command": "nexus-hook claude-code" }</pre>
+          <div class="trailing"><button class="btn secondary">Cancel${kbd('esc')}</button><button class="btn primary">Add hooks${kbd('⌘↵')}</button></div></div>
+        <div class="row"><div class="text"><span>Linear workspace</span><span class="caption secondary-text">Links issue IDs in branch names.</span></div>
+          <div class="trailing"><label class="field"><input class="mono" value="acme" aria-label="Linear workspace"></label></div></div>
       </div>
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-sm)">Changes apply at once, with no Save button. Pick an alert style to see its explanation change.</p></section>

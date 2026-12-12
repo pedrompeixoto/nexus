@@ -4,18 +4,21 @@ import SwiftUI
 /// `AppShell.detail`.
 enum SidebarItem: String, CaseIterable, Identifiable {
     case pullRequests
+    case agents
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .pullRequests: "Pull requests"
+        case .agents: "Agents"
         }
     }
 
     var systemImage: String {
         switch self {
         case .pullRequests: "arrow.triangle.pull"
+        case .agents: "sparkles"
         }
     }
 

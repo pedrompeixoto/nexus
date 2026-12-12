@@ -250,6 +250,7 @@ these sizes with it instead of fixing them.
 | `size.focus-gap` | 2 | Gap between a component and its focus ring. |
 | `size.palette` | 560 | Width of the command palette. |
 | `size.settings` | 560 | Width of the settings window. |
+| `size.settings-field` | 200 | Width of a text field in a settings row. |
 
 ### Opacity
 
@@ -362,11 +363,13 @@ holds a list drops its padding on the list's sides, so rows reach its edges.
 | Trailing (optional) | A badge, caption text, shortcut hint or disclosure chevron, `space.sm` from the text |
 | Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus |
 | Divider | `size.border` `color.border` between rows, starting at the text, not the icon |
+| Child row (optional) | A row that belongs to the row above it, such as a task's subtasks: indented by `size.icon` + `space.md`, so its icon lines up with its parent's title |
 
 | State | Change |
 | --- | --- |
 | Hover, pressed | The standard overlays, filling the row with `radius.md`. |
 | Selected | Fill of `color.accent` at `opacity.tint`, with `radius.md`. Text colors stay the same. |
+| Needs attention | A `size.focus-ring` wide bar of `color.warning` along the row's leading edge, and a warning badge that says what's needed. Sort these rows first. |
 
 Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
 the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
@@ -396,6 +399,22 @@ row.
 
 Badges show status or counts. They aren't buttons. Keep labels to one or two
 words, such as "Done" or "In review".
+
+### Code block
+
+Shows code or a file's contents to read or copy, such as a change Nexus is
+about to make.
+
+| Part | Spec |
+| --- | --- |
+| Fill | `color.background` |
+| Border | `size.border` `color.border` |
+| Radius | `radius.md` |
+| Padding | `space.md` |
+| Text | `font.style.code`, `color.text-primary`, selectable |
+
+Keep the code's own line breaks and indentation. Wrap lines that don't fit,
+rather than scrolling sideways.
 
 ### Shortcut hint
 
@@ -459,6 +478,8 @@ button.
 | Sections | One per area, `space.xl` apart. A `font.style.headline` heading, then a card that holds rows, `space.sm` below it |
 | Rows | [List rows](#list-row) with dividers. The title names the setting and the subtitle explains the current value. The trailing content is the setting's native control, such as a picker, switch or button, `space.md` from the text |
 | Status | A status color with an icon and a word, such as "Allowed" or "Off". When a status needs action, the row's control is the button that fixes it |
+| Text field | A [text field](#text-field), `size.settings-field` wide, as the row's control. The row's title is its label |
+| Preview | A row below the setting with a [code block](#code-block) of the change, a primary button that makes it (⌘↵) and a secondary Cancel (esc) |
 
 - Keep every section on one page, in one scroll, so any setting is one ⌘,
   away. Add a section for a new area; don't add tabs.
@@ -467,6 +488,10 @@ button.
 - A setting that depends on the system, such as notification permission,
   shows the system's current state and links to the right pane of the
   system's settings.
+- A setting that writes to another app's files, such as adding hooks to a
+  tool's config, is the exception to "Undo, don't confirm": show the exact
+  change in a preview row and write only when the user confirms. Offer undo
+  for the reverse action, such as removing what Nexus added.
 
 ## Rules
 

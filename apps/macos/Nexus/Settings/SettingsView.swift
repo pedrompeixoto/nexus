@@ -5,10 +5,14 @@ struct SettingsView: View {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let agentConnection: AgentConnection
+    let agents: AgentsModel
+    let agentPreferences: AgentPreferences
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xl) {
             NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher)
+            AgentSettings(connection: agentConnection, agents: agents, preferences: agentPreferences)
         }
         .padding(Spacing.xxl)
         .frame(width: Size.settings)

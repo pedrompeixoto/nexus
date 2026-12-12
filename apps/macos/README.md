@@ -27,18 +27,20 @@ Builds are signed to run locally, so no Apple developer team is needed.
 
 | Path | What it is |
 |---|---|
-| `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target and a shared `Nexus` scheme |
+| `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target, the `NexusHook` hook helper and a shared `Nexus` scheme |
 | `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
+| `Nexus/Agents/` | The Agents view, Nexus's agent event format, the Claude Code adapter, the event socket and the `settings.json` hooks |
+| `NexusHook/` | `nexus-hook`, the small C helper that agent hooks run to send their events to Nexus |
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
-`Nexus/` and `NexusTests/` are synchronized folders: files added, moved or
+`Nexus/`, `NexusTests/` and `NexusHook/` are synchronized folders: files added, moved or
 removed on disk show up in Xcode without editing `project.pbxproj`.
 
 To add a view to the sidebar, add a case to `SidebarItem` and its view to
@@ -67,7 +69,7 @@ The script reads the tokens through `nexus.resolver.json` once per
 appearance. It needs only `python3`, which comes with Xcode's command line
 tools.
 
-To review the Pull requests view's and the Settings window's states
+To review the Pull requests and Agents views' and the Settings window's states
 visually, render them off-screen in dark and light mode. The renders are a test that's skipped unless
 `NEXUS_RENDER_DIR` names a folder outside the repo. From this folder:
 
@@ -126,4 +128,44 @@ To see each check, stream the debug log:
 
 ```sh
 log stream --level debug --predicate 'subsystem == "com.pmpp.Nexus"'
+```
+
+## Agents
+
+The Agents view (⌘2) lists every Claude Code session on this Mac, with its
+subagents nested under it: its name, folder, branch, status (Working,
+Needs me, Idle or Ended), current activity, and when it started and last
+updated. A branch that names a Linear issue, such as `feature/per-102-...`,
+shows `PER-102`; ↵ opens it once **Linear workspace** is set in Settings.
+Sessions that need you sort first, and Nexus alerts you in the chosen alert
+style when one starts waiting for you. Ended sessions are cleared after an
+hour.
+
+**Settings › Agents › Connect** shows the hook it adds to
+`~/.claude/settings.json`, and adds it only when you confirm (⌘↵). It backs
+the file up to `settings.json.nexus-backup` first and changes no other
+setting or hook. **Disconnect** removes only Nexus's entries, which it finds
+by the helper's path, and offers Undo (⌘Z).
+
+Each hook runs `nexus-hook claude-code` from
+`~/Library/Application Support/Nexus/`, a copy of the helper in the app.
+It sends the hook's JSON to the `agents.sock` socket in the same folder and
+always exits 0 with no output. With Nexus closed, the connect fails at once
+and the hook takes a few milliseconds. Nexus accepts connections only from
+your user, caps each message at 1 MiB and checks every field before using
+it.
+
+Nexus's own event format (`AgentEvent`) doesn't depend on Claude Code: to
+add another agent CLI, add an `AgentSource` case and an adapter that maps its
+payloads, and point its hooks at `nexus-hook <source>`.
+
+Nexus also reads Claude Code's undocumented `~/.claude/sessions/` list, when
+it's there, to fill in session names, show sessions that started before
+Nexus, and end sessions whose process exited.
+
+To try the helper by hand while Nexus runs:
+
+```sh
+echo '{"session_id":"demo","cwd":"'"$PWD"'","hook_event_name":"SessionStart"}' \
+    | ~/Library/Application\ Support/Nexus/nexus-hook claude-code
 ```

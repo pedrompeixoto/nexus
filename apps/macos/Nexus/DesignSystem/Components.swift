@@ -174,3 +174,56 @@ private struct NexusButtonLabelStyle: LabelStyle {
         }
     }
 }
+
+struct CodeBlock: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .textStyle(.code)
+            .foregroundStyle(Color.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.md)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.md)
+                    .fill(Color.background)
+                    .strokeBorder(Color.border, lineWidth: Size.border)
+            }
+    }
+}
+
+struct NexusTextField: View {
+    let label: String
+    @Binding var text: String
+    var prompt = ""
+    var monospaced = false
+    var isInvalid = false
+
+    @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(Color.textSecondary))
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .textStyle(monospaced ? .code : .body)
+            .foregroundStyle(Color.textPrimary)
+            .focused($isFocused)
+            .padding(.horizontal, Spacing.md)
+            .frame(height: Size.control)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.md)
+                    .fill(Color.surface)
+                    .strokeBorder(borderColor, lineWidth: Size.border)
+            }
+            .focusRing(isFocused && isEnabled, radius: Radius.md)
+            .opacity(isEnabled ? 1 : Opacity.disabled)
+    }
+
+    private var borderColor: Color {
+        if isInvalid { return Color.error }
+        return isFocused ? Color.accent : Color.borderStrong
+    }
+}
