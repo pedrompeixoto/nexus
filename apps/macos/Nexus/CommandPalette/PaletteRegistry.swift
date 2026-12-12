@@ -38,7 +38,7 @@ final class PaletteRegistry {
         let globalActions = sources.filter { $0.screen == nil }.flatMap { $0.actions() }
         let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return PaletteCatalog(
-            recent: recents.ids.compactMap { itemsByID[$0] },
+            recent: Array(recents.ids.lazy.compactMap { itemsByID[$0] }.prefix(RecentItems.shown)),
             actions: screenActions + globalActions,
             screens: SidebarItem.allCases.map { .screen($0, navigate: navigate) },
             items: items

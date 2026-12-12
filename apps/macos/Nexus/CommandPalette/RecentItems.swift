@@ -2,7 +2,10 @@ import Foundation
 
 final class RecentItems {
     static let key = "commandPaletteRecentItems"
-    static let limit = 5
+    /// More are kept than shown, so items that are no longer loaded, such as
+    /// merged pull requests, leave room for older ones.
+    static let limit = 20
+    static let shown = 5
 
     private(set) var ids: [String]
     private let store: any SettingsStore

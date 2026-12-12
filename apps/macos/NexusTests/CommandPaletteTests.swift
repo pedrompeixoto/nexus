@@ -345,10 +345,23 @@ struct CommandPaletteTests {
         #expect(registry.catalog(currentScreen: nil, navigate: { _ in }).items.map(\.title) == ["After"])
     }
 
-    @Test func recentItemsKeepTheLastFiveNewestFirst() {
+    @Test func recentItemsKeepTheLast20NewestFirst() {
         let recents = RecentItems(store: MemoryStore())
-        for id in ["1", "2", "3", "4", "5", "6"] { recents.add(id) }
-        #expect(recents.ids == ["6", "5", "4", "3", "2"])
+        for id in 1 ... 25 { recents.add("\(id)") }
+        #expect(recents.ids == (6 ... 25).reversed().map { "\($0)" })
+    }
+
+    @Test func emptyQueryShowsTheFiveNewestLoadedRecentItems() {
+        let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
+        registry.register(.init(id: "things", screen: nil, items: {
+            (1 ... 8).map { .item("thing/\($0)", group: "Things", title: "Thing \($0)", systemImage: "circle", open: {}) }
+        }, actions: { [] }))
+        for id in ["thing/1", "thing/2", "thing/3", "thing/4", "merged/1", "thing/5", "merged/2", "thing/6"] {
+            registry.recents.add(id)
+        }
+        let model = model(registry, screen: nil)
+        #expect(model.groups.first?.title == "Recent")
+        #expect(model.groups.first?.rows.map(\.entry.id) == ["thing/6", "thing/5", "thing/4", "thing/3", "thing/2"])
     }
 
     @Test func recentItemsMoveARepeatToTheFront() {

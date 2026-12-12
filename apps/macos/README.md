@@ -90,8 +90,9 @@ text field has focus. It follows the Command palette pattern in
 screen's actions and the app's actions with their shortcuts, and the items
 views have loaded, such as open pull requests by title, repo or number. ↑ ↓ or
 ⌃p ⌃n move, ↵ runs the selected row, tab shows the selected item's actions,
-and esc closes it. With an empty query it lists the last 5 items opened, kept
-across launches, and the current screen's actions.
+and esc closes it. With an empty query it lists the 5 most recently opened
+items that are still loaded, kept across launches, and the current screen's
+actions.
 
 A view adds to the palette without changing the palette's code, in two
 places:
