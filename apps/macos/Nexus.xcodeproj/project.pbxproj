@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A10000000000000000008001 /* nexus-hook in Embed Hook Helper */ = {isa = PBXBuildFile; fileRef = A1000000000000000000A003 /* nexus-hook */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000009001 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -14,11 +18,33 @@
 			remoteGlobalIDString = A1000000000000000000E001;
 			remoteInfo = Nexus;
 		};
+		A10000000000000000009003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000E000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1000000000000000000E003;
+			remoteInfo = NexusHook;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1000000000000000000C009 /* Embed Hook Helper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				A10000000000000000008001 /* nexus-hook in Embed Hook Helper */,
+			);
+			name = "Embed Hook Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1000000000000000000A001 /* Nexus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nexus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000000000000000000A002 /* NexusTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NexusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000A003 /* nexus-hook */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "nexus-hook"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -30,6 +56,11 @@
 		A1000000000000000000B002 /* NexusTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = NexusTests;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000B003 /* NexusHook */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NexusHook;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -49,6 +80,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1000000000000000000C007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -57,6 +95,7 @@
 			children = (
 				A1000000000000000000B001 /* Nexus */,
 				A1000000000000000000B002 /* NexusTests */,
+				A1000000000000000000B003 /* NexusHook */,
 				A1000000000000000000D002 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -66,6 +105,7 @@
 			children = (
 				A1000000000000000000A001 /* Nexus.app */,
 				A1000000000000000000A002 /* NexusTests.xctest */,
+				A1000000000000000000A003 /* nexus-hook */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -80,10 +120,12 @@
 				A1000000000000000000C002 /* Sources */,
 				A1000000000000000000C001 /* Frameworks */,
 				A1000000000000000000C003 /* Resources */,
+				A1000000000000000000C009 /* Embed Hook Helper */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A10000000000000000009004 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1000000000000000000B001 /* Nexus */,
@@ -118,6 +160,27 @@
 			productReference = A1000000000000000000A002 /* NexusTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A1000000000000000000E003 /* NexusHook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000F004 /* Build configuration list for PBXNativeTarget "NexusHook" */;
+			buildPhases = (
+				A1000000000000000000C008 /* Sources */,
+				A1000000000000000000C007 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1000000000000000000B003 /* NexusHook */,
+			);
+			name = NexusHook;
+			packageProductDependencies = (
+			);
+			productName = NexusHook;
+			productReference = A1000000000000000000A003 /* nexus-hook */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -134,6 +197,9 @@
 					A1000000000000000000E002 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = A1000000000000000000E001;
+					};
+					A1000000000000000000E003 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -153,6 +219,7 @@
 			targets = (
 				A1000000000000000000E001 /* Nexus */,
 				A1000000000000000000E002 /* NexusTests */,
+				A1000000000000000000E003 /* NexusHook */,
 			);
 		};
 /* End PBXProject section */
@@ -189,6 +256,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1000000000000000000C008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -196,6 +270,11 @@
 			isa = PBXTargetDependency;
 			target = A1000000000000000000E001 /* Nexus */;
 			targetProxy = A10000000000000000009001 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000009004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1000000000000000000E003 /* NexusHook */;
+			targetProxy = A10000000000000000009003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -344,6 +423,32 @@
 			};
 			name = Release;
 		};
+		A1000000000000000000F041 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				PRODUCT_NAME = "nexus-hook";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A1000000000000000000F042 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				PRODUCT_NAME = "nexus-hook";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -370,6 +475,15 @@
 			buildConfigurations = (
 				A1000000000000000000F031 /* Debug */,
 				A1000000000000000000F032 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000F004 /* Build configuration list for PBXNativeTarget "NexusHook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000F041 /* Debug */,
+				A1000000000000000000F042 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
