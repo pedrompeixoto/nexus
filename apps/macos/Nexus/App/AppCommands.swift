@@ -14,12 +14,14 @@ extension FocusedValues {
     @Entry var navigate: NavigateAction?
     @Entry var refresh: ViewAction?
     @Entry var copyLink: ViewAction?
+    @Entry var setUpDotfiles: ViewAction?
 }
 
 struct AppCommands: Commands {
     @FocusedValue(\.navigate) private var navigate
     @FocusedValue(\.refresh) private var refresh
     @FocusedValue(\.copyLink) private var copyLink
+    @FocusedValue(\.setUpDotfiles) private var setUpDotfiles
 
     var body: some Commands {
         CommandGroup(before: .sidebar) {
@@ -40,6 +42,9 @@ struct AppCommands: Commands {
             Button("Refresh") { refresh?() }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(refresh == nil)
+            Button("Set Up Dotfiles") { setUpDotfiles?() }
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(setUpDotfiles == nil)
             Divider()
         }
         CommandGroup(after: .pasteboard) {

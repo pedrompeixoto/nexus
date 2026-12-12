@@ -459,11 +459,15 @@ button.
 | Sections | One per area, `space.xl` apart. A `font.style.headline` heading, then a card that holds rows, `space.sm` below it |
 | Rows | [List rows](#list-row) with dividers. The title names the setting and the subtitle explains the current value. The trailing content is the setting's native control, such as a picker, switch or button, `space.md` from the text |
 | Status | A status color with an icon and a word, such as "Allowed" or "Off". When a status needs action, the row's control is the button that fixes it |
+| Text rows | For a setting typed as text, such as a URL or a path: a [text field](#text-field) across the row, with its label above and its helper or error text below, in place of the title, subtitle and trailing control. Same padding as other rows. A field for a folder or file has a secondary "Choose…" button `space.sm` after it that opens the platform's picker |
 
 - Keep every section on one page, in one scroll, so any setting is one ⌘,
   away. Add a section for a new area; don't add tabs.
 - Prefer a control that changes the value in one click, such as a segmented
   picker for up to four options, over a menu.
+- A text setting applies as it's typed, like any other, and its helper text
+  says how to fix an invalid value. Features that read it treat an invalid
+  value as not set.
 - A setting that depends on the system, such as notification permission,
   shows the system's current state and links to the right pane of the
   system's settings.

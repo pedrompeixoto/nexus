@@ -25,6 +25,7 @@ nonisolated enum AlertStyle: String, CaseIterable, Identifiable, Sendable {
 
 nonisolated protocol SettingsStore: AnyObject {
     func string(forKey key: String) -> String?
+    func data(forKey key: String) -> Data?
     func set(_ value: Any?, forKey key: String)
 }
 

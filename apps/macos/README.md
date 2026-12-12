@@ -35,6 +35,7 @@ Builds are signed to run locally, so no Apple developer team is needed.
 | `Nexus/PullRequests/` | The Pull requests view |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
+| `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
@@ -69,8 +70,8 @@ The script reads the tokens through `nexus.resolver.json` once per
 appearance. It needs only `python3`, which comes with Xcode's command line
 tools.
 
-To review the Pull requests view's, the Settings window's and the command
-palette's states
+To review the Pull requests and Dotfiles views', the Settings window's and the
+command palette's states
 visually, render them off-screen in dark and light mode. The renders are a test that's skipped unless
 `NEXUS_RENDER_DIR` names a folder outside the repo. From this folder:
 
@@ -130,6 +131,32 @@ Running `gh` from the app means the App Sandbox is off for now.
 ⌘, opens the Settings window. It's one page of sections, following the
 Settings pattern in [`DESIGN.md`](../../DESIGN.md). To add settings for a new
 area, add a `SettingsSection` of `SettingsRow`s to `SettingsView`.
+
+## Dotfiles
+
+The Dotfiles view (⌘2) sets up your dotfiles with one button, **Set up
+dotfiles** (⌘↵, also in the View menu and the command palette, with **Copy
+Output**). Set the repository URL in Settings first; the folder
+defaults to `~/dotfiles` and the setup script to `install.sh`. Each run:
+
+1. checks the folder. If it doesn't exist or is empty, Nexus clones into it.
+   Otherwise it must be the repository's top folder, its `origin` must be the
+   URL in Settings (SSH and HTTPS spellings of the same repository match), and
+   it must have no uncommitted changes;
+2. runs `git fetch`, stops if the branch has diverged from its upstream, and
+   fast-forwards with `git merge --ff-only @{upstream}`. It never merges or
+   overwrites local work;
+3. runs the setup script from the repository folder, with your login shell
+   (`$SHELL`, falling back to your account's shell, then `/bin/zsh`). The script
+   needs no shebang or execute bit.
+
+Every command runs through `$SHELL -l -c`, so `PATH`, Homebrew and your SSH
+agent match your terminal. Git uses your own Git setup and SSH keys, with
+`GIT_TERMINAL_PROMPT=0` and no input, so nothing waits for a password: a
+script that asks for input or `sudo` fails and shows its output. The view
+shows each step, the live output and the result, including the step that
+failed and its exit status. The output stays until the next run; the last
+run's result and time are kept between launches.
 
 ## Comment notifications
 
