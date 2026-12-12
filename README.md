@@ -11,6 +11,9 @@ Each app lives in its own folder under `apps/`.
 | Nexus for macOS | [`apps/macos`](apps/macos) | SwiftUI, Swift 6, macOS 27+ |
 
 To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
+Run its tests with `mise run macos:test`. It signs in to GitHub with the
+`gh` CLI's login, so install `gh` and run `gh auth login` once. See
+[`apps/macos/README.md`](apps/macos/README.md).
 
 ## Agents
 
