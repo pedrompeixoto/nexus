@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.1.0"
+      "version": "2.2.0"
     }
   },
   "font": {
@@ -242,6 +242,13 @@
         "unit": "px"
       },
       "$description": "Width of the command palette."
+    },
+    "settings": {
+      "$value": {
+        "value": 560,
+        "unit": "px"
+      },
+      "$description": "Width of the settings window."
     }
   },
   "opacity": {

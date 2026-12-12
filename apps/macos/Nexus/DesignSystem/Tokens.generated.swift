@@ -2,13 +2,13 @@
 // design/tokens/nexus.resolver.json. Do not edit: change the tokens,
 // then run `mise run tokens`.
 //
-// Nexus design system 2.1.0
+// Nexus design system 2.2.0
 
 import AppKit
 import SwiftUI
 
 nonisolated enum DesignSystem {
-    static let version = "2.1.0"
+    static let version = "2.2.0"
 }
 
 extension Color {
@@ -103,6 +103,7 @@ nonisolated enum Size {
     static let focusRing: CGFloat = 2
     static let focusGap: CGFloat = 2
     static let palette: CGFloat = 560
+    static let settings: CGFloat = 560
 }
 
 nonisolated enum Opacity {
