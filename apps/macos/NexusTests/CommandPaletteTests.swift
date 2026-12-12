@@ -296,6 +296,35 @@ struct CommandPaletteTests {
         #expect(log.entries == ["note"])
     }
 
+    @Test func pullRequestsAreFoundFromAnyScreenBeforeTheirViewAppears() async {
+        let pullRequestsModel = PullRequestsModel(loader: FakeLoader([
+            .success(PullRequestLoad(sections: PullRequestSections(mine: pullRequests, involved: [], reviewRequested: []))),
+        ]))
+        await pullRequestsModel.refresh()
+        let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
+        let log = Log()
+        registry.register(PullRequestPalette.itemSource(
+            pullRequestsModel,
+            recents: registry.recents,
+            open: { log.add("open \($0.absoluteString)") },
+            copy: { log.add("copy \($0)") }
+        ))
+
+        let model = model(registry, screen: nil)
+        model.query = "418"
+        #expect(model.selectedRow?.entry.id == "pull-request/b")
+        _ = perform(model.handle(.run))
+        #expect(log.entries == ["open https://github.com/acme/platform/pull/418"])
+        #expect(registry.recents.ids == ["pull-request/b"])
+
+        let again = self.model(registry, screen: nil)
+        again.query = "418"
+        _ = again.handle(.tab)
+        _ = again.handle(.down)
+        _ = perform(again.handle(.run))
+        #expect(log.entries.last == "copy https://github.com/acme/platform/pull/418")
+    }
+
     @Test func registeringTheSameSourceAgainReplacesIt() {
         let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
         for title in ["Old", "New"] {

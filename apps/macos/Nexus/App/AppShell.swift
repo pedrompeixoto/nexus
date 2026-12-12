@@ -27,6 +27,7 @@ struct AppShell: View {
         }
         .focusedSceneValue(\.navigate, NavigateAction { navigation.selection = $0 })
         .appPaletteActions()
+        .paletteSource(PullRequestPalette.itemSource(pullRequests, recents: palette.recents))
         .commandPalette(palette, selection: $navigation.selection)
     }
 

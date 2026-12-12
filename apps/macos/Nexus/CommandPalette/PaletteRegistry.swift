@@ -59,7 +59,11 @@ extension View {
         items: @escaping () -> [PaletteEntry] = { [] },
         actions: @escaping () -> [PaletteEntry] = { [] }
     ) -> some View {
-        modifier(PaletteSourceModifier(source: PaletteRegistry.Source(id: id, screen: screen, items: items, actions: actions)))
+        paletteSource(PaletteRegistry.Source(id: id, screen: screen, items: items, actions: actions))
+    }
+
+    func paletteSource(_ source: PaletteRegistry.Source) -> some View {
+        modifier(PaletteSourceModifier(source: source))
     }
 }
 

@@ -20,14 +20,9 @@ struct PullRequestsView: View {
         .task { await model.loadIfNeeded() }
         .focusedSceneValue(\.refresh, ViewAction(perform: refresh))
         .focusedSceneValue(\.copyLink, model.selectedPullRequest.map { pr in ViewAction { copyLink(pr) } })
-        .paletteSource(
-            "pullRequests",
-            screen: .pullRequests,
-            items: { PullRequestPalette.items(model.rows, open: open, copyLink: copyLink) },
-            actions: {
-                PullRequestPalette.actions(selected: model.selectedPullRequest, refresh: refresh, open: open, copyLink: copyLink)
-            }
-        )
+        .paletteSource("pullRequests", screen: .pullRequests, actions: {
+            PullRequestPalette.actions(selected: model.selectedPullRequest, refresh: refresh, open: open, copyLink: copyLink)
+        })
     }
 
     private var header: some View {
@@ -149,8 +144,7 @@ struct PullRequestsView: View {
     }
 
     private func copyLink(_ pr: PullRequest) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(pr.url.absoluteString, forType: .string)
+        PullRequestPalette.copyToPasteboard(pr.url.absoluteString)
         copiedLink = true
         Task {
             try? await Task.sleep(for: .seconds(2))

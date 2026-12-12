@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 extension PullRequest {
     var paletteID: String { "pull-request/\(id)" }
@@ -8,6 +8,31 @@ extension PullRequest {
 
 enum PullRequestPalette {
     static let group = "Pull requests"
+
+    /// Registered where the model lives, so the pull requests are found from
+    /// every screen, even before the Pull requests view first appears.
+    static func itemSource(
+        _ model: PullRequestsModel,
+        recents: RecentItems,
+        open: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+        copy: @escaping @MainActor (String) -> Void = copyToPasteboard
+    ) -> PaletteRegistry.Source {
+        PaletteRegistry.Source(id: "pullRequests/items", screen: nil, items: {
+            items(
+                model.rows,
+                open: { pr in
+                    recents.add(pr.paletteID)
+                    open(pr.url)
+                },
+                copyLink: { copy($0.url.absoluteString) }
+            )
+        }, actions: { [] })
+    }
+
+    static func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
 
     static func items(
         _ pullRequests: [PullRequest],

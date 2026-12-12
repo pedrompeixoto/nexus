@@ -93,20 +93,26 @@ views have loaded, such as open pull requests by title, repo or number. ↑ ↓ 
 and esc closes it. With an empty query it lists the last 5 items opened, kept
 across launches, and the current screen's actions.
 
-A view adds its items and actions in its own files with `paletteSource`,
-without changing the palette:
+A view adds to the palette without changing the palette's code, in two
+places:
+
+- **Items** go next to the view's model, in `AppShell`, so they're found from
+  every screen even before the view first appears. Build a
+  `PaletteRegistry.Source` with no screen and register it with
+  `.paletteSource(...)` on the shell, as
+  `PullRequestPalette.itemSource(pullRequests, recents: palette.recents)` does.
+- **Actions** go in the view, with its screen, so they show only while it's
+  on screen:
 
 ```swift
-.paletteSource("agents", screen: .agents,
-    items: { model.agents.map { agent in .item(…) } },
-    actions: { [.action("agents/new", title: "New Agent", systemImage: "plus", shortcut: "⌘N") { … }] })
+.paletteSource("agents", screen: .agents, actions: {
+    [.action("agents/new", title: "New Agent", systemImage: "plus", shortcut: "⌘N") { … }]
+})
 ```
 
-The closures run each time the palette opens, so they read the view's current
-data. Actions of a source with a `screen` show only on that screen; leave the
-screen out for actions that work everywhere, as `AppPaletteActions` does for
-Settings. Items show on every screen. See `PullRequestPalette` for a full
-example.
+The closures run each time the palette opens, so they read current data.
+Actions without a screen work everywhere, as `AppPaletteActions` does for
+Settings. See `PullRequestPalette` for a full example.
 
 ## GitHub sign-in
 
