@@ -32,7 +32,7 @@ nonisolated struct AgentEvent: Equatable, Sendable {
     var timestamp: Date
 }
 
-extension AgentEvent.Kind {
+nonisolated extension AgentEvent.Kind {
     func status(isSubagent: Bool) -> AgentStatus {
         switch self {
         // A new session waits for its first prompt; a new subagent starts on its task at once.
