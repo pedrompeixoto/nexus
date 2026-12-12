@@ -173,6 +173,10 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .settings-window .card { margin-top: var(--space-sm); }
 .settings-window .row { position: relative; }
 .settings-window .row .text > span:first-child { white-space: normal; }
+.settings-window .row.text-row { flex-direction: column; align-items: stretch; gap: var(--space-xs); }
+.settings-window .row.text-row .field-line { display: flex; gap: var(--space-sm); }
+.settings-window .row.text-row .field { flex: 1; }
+.settings-window .headline + .card + .headline { margin-top: var(--space-xl); }
 .status { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .status.warning { color: var(--color-warning); }
 .segmented { display: inline-flex; height: var(--size-control); border: var(--size-border) solid var(--color-border-strong);
@@ -641,8 +645,15 @@ function render() {
         <div class="row"><div class="text"><span>Test notification</span><span class="caption secondary-text">Sends a sample in the current alert style.</span></div>
           <div class="trailing"><button class="btn secondary">Send test</button></div></div>
       </div>
+      <div class="headline">Projects</div>
+      <div class="card list-card">
+        <div class="row text-row"><label class="caption secondary-text" for="projects-folder">Folder</label>
+          <div class="field-line"><span class="field" id="projects-folder-field"><input id="projects-folder" class="mono" value="~/code"></span>
+            <button class="btn secondary">Choose…</button></div>
+          <span class="caption helper secondary-text" id="projects-folder-help">New projects are cloned here.</span></div>
+      </div>
     </div>
-    <p class="caption secondary-text" style="margin-top: var(--space-sm)">Changes apply at once, with no Save button. Pick an alert style to see its explanation change.</p></section>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">Changes apply at once, with no Save button. Pick an alert style to see its explanation change, or clear the folder to see it validate.</p></section>
 </main>
 <div class="overlay" id="overlay">
   <div class="palette" role="dialog" aria-label="Command palette">
@@ -867,6 +878,20 @@ function validateIssue() {
 }
 issueInput.addEventListener('input', validateIssue);
 validateIssue();
+
+// Validate the settings folder as it's typed.
+const folderInput = document.getElementById('projects-folder');
+function validateFolder() {
+  const value = folderInput.value.trim();
+  const problem = value === '' ? 'Enter a folder, such as ~/code.'
+    : /^[~\/]/.test(value) ? '' : 'Use a full path that starts with / or ~.';
+  document.getElementById('projects-folder-field').classList.toggle('error', problem !== '');
+  const help = document.getElementById('projects-folder-help');
+  help.classList.toggle('error-text', problem !== '');
+  help.classList.toggle('secondary-text', problem === '');
+  help.textContent = problem || 'New projects are cloned here.';
+}
+folderInput.addEventListener('input', validateFolder);
 
 // Mark the section in view in the sidebar: the last one whose top is in the top quarter of the
 // window. The last sections are too short to scroll that far, so at the bottom of the page the
