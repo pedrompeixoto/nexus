@@ -45,6 +45,7 @@ final class AgentsModel {
                 return
             }
             guard let event else { return }
+            Self.log.debug("Agent event \(String(describing: event.kind)) for \(event.source.rawValue):\(event.sessionID)")
             Task { @MainActor in self?.receive(event) }
         }
         do {
@@ -62,7 +63,6 @@ final class AgentsModel {
         socket = nil
     }
 
-    /// Seeds sessions that started before Nexus, then keeps the list tidy.
     func run() async {
         seedFromSessionList()
         while !Task.isCancelled {
@@ -289,7 +289,6 @@ final class AgentsModel {
         }
     }
 
-    /// Waits for the branch lookups, name lookups and alerts already started.
     func settle() async {
         while let task = pending.values.first {
             await task.value

@@ -14,7 +14,6 @@ nonisolated enum AgentPaths {
     static var bundledHelper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/nexus-hook") }
 }
 
-/// Copies the app's hook helper to where the hooks run it from.
 nonisolated struct HookHelperInstaller: Sendable {
     let bundled: URL
     let installed: URL

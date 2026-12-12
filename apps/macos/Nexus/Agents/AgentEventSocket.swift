@@ -14,10 +14,7 @@ nonisolated enum AgentSocketError: Error, Equatable {
     }
 }
 
-/// Listens on a Unix domain socket that only the current user can reach, and
-/// hands each connection's bytes to `onMessage`. A connection is one message:
-/// the client writes it and closes. Messages over `maxBytes`, from another
-/// user, or that take longer than `readTimeout` are dropped.
+/// A connection is one message: the client writes it and closes.
 nonisolated final class AgentEventSocket: @unchecked Sendable {
     // @unchecked: `listener` and `source` change only on `queue`.
     static let maxConnections = 32

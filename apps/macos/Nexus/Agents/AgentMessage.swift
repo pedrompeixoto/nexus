@@ -48,7 +48,6 @@ nonisolated enum AgentMessage {
         return path
     }
 
-    /// One line, at most `limit` characters, for text shown in a row.
     static func line(_ text: String?, limit: Int = 200) -> String? {
         guard let text else { return nil }
         let flat = text.split(whereSeparator: \.isNewline).first.map(String.init)?

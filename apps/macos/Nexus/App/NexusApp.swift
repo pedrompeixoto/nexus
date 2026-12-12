@@ -10,7 +10,12 @@ struct NexusApp: App {
                 // Unit tests run inside the app; don't load anything from GitHub.
                 EmptyView()
             } else {
-                AppShell()
+                AppShell(
+                    navigation: appDelegate.navigation,
+                    agents: appDelegate.agents,
+                    agentConnection: appDelegate.agentConnection,
+                    agentPreferences: appDelegate.agentPreferences
+                )
             }
         }
         .commands {
@@ -22,7 +27,10 @@ struct NexusApp: App {
             SettingsView(
                 alertSettings: appDelegate.alertSettings,
                 notifier: appDelegate.notifier,
-                commentWatcher: appDelegate.commentWatcher
+                commentWatcher: appDelegate.commentWatcher,
+                agentConnection: appDelegate.agentConnection,
+                agents: appDelegate.agents,
+                agentPreferences: appDelegate.agentPreferences
             )
         }
     }

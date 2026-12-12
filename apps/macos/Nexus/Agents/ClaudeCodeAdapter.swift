@@ -3,7 +3,6 @@ import Foundation
 /// Maps Claude Code hook payloads (https://code.claude.com/docs/en/hooks)
 /// into `AgentEvent`s.
 nonisolated enum ClaudeCodeAdapter {
-    /// The hook events Nexus adds to Claude Code's settings.
     static let hookEvents = [
         "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
         "PermissionRequest", "Notification", "Stop", "StopFailure", "Interrupt",
