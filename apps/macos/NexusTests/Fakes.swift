@@ -175,6 +175,27 @@ func prNode(
         """
 }
 
+final class CountingTokenProvider: GitHubTokenProviding {
+    private let calls = Mutex(0)
+    private let failure: Mutex<GitHubError?>
+
+    init(failure: GitHubError? = nil) {
+        self.failure = Mutex(failure)
+    }
+
+    var callCount: Int { calls.withLock { $0 } }
+
+    func fail(with error: GitHubError?) {
+        failure.withLock { $0 = error }
+    }
+
+    func token() async throws -> String {
+        calls.withLock { $0 += 1 }
+        if let error = failure.withLock({ $0 }) { throw error }
+        return "test-token"
+    }
+}
+
 final class FakeBannerCenter: BannerCenter {
     struct Post: Equatable {
         let alert: Alert
@@ -207,6 +228,24 @@ final class FakeBannerCenter: BannerCenter {
 final class FakeSpeaker: Speaking {
     private(set) var spoken: [String] = []
     func speak(_ text: String) { spoken.append(text) }
+}
+
+final class AlertRecorder: AlertDelivering {
+    private(set) var batches: [[Alert]] = []
+    var alerts: [Alert] { batches.flatMap { $0 } }
+
+    func deliver(_ alerts: [Alert]) async {
+        if !alerts.isEmpty { batches.append(alerts) }
+    }
+}
+
+final class TestClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
+func date(_ iso: String) -> Date {
+    try! Date(iso, strategy: .iso8601)
 }
 
 final class MemoryStore: SettingsStore, @unchecked Sendable {
