@@ -135,7 +135,8 @@ area, add a `SettingsSection` of `SettingsRow`s to `SettingsView`.
 ## Dotfiles
 
 The Dotfiles view (⌘2) sets up your dotfiles with one button, **Set up
-dotfiles** (⌘↵). Set the repository URL in Settings first; the folder
+dotfiles** (⌘↵, also in the View menu and the command palette, with **Copy
+Output**). Set the repository URL in Settings first; the folder
 defaults to `~/dotfiles` and the setup script to `install.sh`. Each run:
 
 1. checks the folder. If it doesn't exist or is empty, Nexus clones into it.

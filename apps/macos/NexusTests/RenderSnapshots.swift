@@ -142,6 +142,31 @@ extension RenderSnapshots {
             }
         }
     }
+
+    @Test func renderCommandPaletteOnDotfiles() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let dotfiles = try await DotfilesRenderState(name: "success").model()
+            let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
+            let shell = AppShell(
+                pullRequests: PullRequestsModel(loader: FakeLoader([])),
+                dotfiles: dotfiles,
+                palette: registry,
+                selection: .dotfiles
+            )
+            let png = try await render(shell, appearance: appearance) { window in
+                NSHostingView(rootView: CommandPaletteView(
+                    model: CommandPaletteModel(catalog: registry.catalog(currentScreen: .dotfiles, navigate: { _ in })),
+                    width: CommandPaletteController.width(in: window),
+                    maxResultsHeight: CommandPaletteController.maxResultsHeight(in: window),
+                    onKey: { _ in },
+                    onRun: { _ in }
+                ).fixedSize())
+            }
+            try png.write(to: folder.appendingPathComponent("palette-dotfiles-empty-\(mode).png"))
+        }
+    }
 }
 
 enum RenderOutput {

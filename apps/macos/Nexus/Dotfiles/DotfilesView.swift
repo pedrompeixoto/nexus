@@ -19,6 +19,7 @@ struct DotfilesView: View {
             }
         }
         .focusedSceneValue(\.setUpDotfiles, model.canRun ? ViewAction(perform: model.start) : nil)
+        .paletteSource(DotfilesPalette.source(model))
     }
 
     private var header: some View {
