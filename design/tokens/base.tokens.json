@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.2.0"
+      "version": "2.3.0"
     }
   },
   "font": {
@@ -249,6 +249,13 @@
         "unit": "px"
       },
       "$description": "Width of the settings window."
+    },
+    "settings-field": {
+      "$value": {
+        "value": 200,
+        "unit": "px"
+      },
+      "$description": "Width of a text field in a settings row."
     }
   },
   "opacity": {
