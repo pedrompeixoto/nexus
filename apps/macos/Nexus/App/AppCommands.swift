@@ -23,6 +23,9 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(before: .sidebar) {
+            Button("Command Palette…") { CommandPaletteController.toggleInFrontWindow() }
+                .keyboardShortcut("k", modifiers: .command)
+            Divider()
             ForEach(SidebarItem.allCases) { item in
                 if let key = item.shortcutKey {
                     Button(item.title) { navigate?(item) }

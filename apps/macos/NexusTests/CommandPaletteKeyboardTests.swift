@@ -1,0 +1,193 @@
+import AppKit
+import Testing
+@testable import Nexus
+
+@MainActor
+struct CommandPaletteKeyboardTests {
+    @Test func queryFieldCommandsMapToPaletteKeys() {
+        #expect(PaletteKey(command: #selector(NSResponder.moveUp(_:))) == .up)
+        #expect(PaletteKey(command: #selector(NSResponder.moveDown(_:))) == .down)
+        #expect(PaletteKey(command: #selector(NSResponder.insertNewline(_:))) == .run)
+        #expect(PaletteKey(command: #selector(NSResponder.insertTab(_:))) == .tab)
+        #expect(PaletteKey(command: #selector(NSResponder.insertBacktab(_:))) == .backTab)
+        #expect(PaletteKey(command: #selector(NSResponder.cancelOperation(_:))) == .close)
+        #expect(PaletteKey(command: #selector(NSResponder.moveLeft(_:))) == nil)
+        #expect(PaletteKey(command: #selector(NSResponder.deleteBackward(_:))) == nil)
+    }
+
+    @Test func colonOpensOnlyWithoutATextFieldOrModifiers() {
+        #expect(CommandPaletteTrigger.opens(characters: ":", modifiers: [.shift], textHasFocus: false))
+        #expect(CommandPaletteTrigger.opens(characters: ":", modifiers: [], textHasFocus: false))
+        #expect(!CommandPaletteTrigger.opens(characters: ":", modifiers: [.shift], textHasFocus: true))
+        #expect(!CommandPaletteTrigger.opens(characters: ":", modifiers: [.command, .shift], textHasFocus: false))
+        #expect(!CommandPaletteTrigger.opens(characters: ";", modifiers: [], textHasFocus: false))
+        #expect(CommandPaletteTrigger.isTextInput(NSTextView()))
+        #expect(!CommandPaletteTrigger.isTextInput(NSView()))
+        #expect(!CommandPaletteTrigger.isTextInput(nil))
+    }
+
+    @Test func colonOpensThePaletteAndEscClosesItInOnePressRestoringFocus() throws {
+        let harness = try Harness()
+        let list = FocusableView()
+        harness.window.contentView?.addSubview(list)
+        harness.window.makeFirstResponder(list)
+
+        #expect(harness.controller.handleKeyDown(harness.key(":", keyCode: 41, modifiers: .shift)) == nil)
+        #expect(harness.controller.isOpen)
+        #expect(harness.window.firstResponder === list)
+
+        try harness.pressEscape()
+        #expect(!harness.controller.isOpen)
+        #expect(harness.window.firstResponder === list)
+    }
+
+    @Test func colonTypesIntoAFocusedTextField() throws {
+        let harness = try Harness()
+        let field = NSTextField()
+        harness.window.contentView?.addSubview(field)
+        harness.window.makeFirstResponder(field)
+
+        let event = harness.key(":", keyCode: 41, modifiers: .shift)
+        #expect(harness.controller.handleKeyDown(event) === event)
+        #expect(!harness.controller.isOpen)
+    }
+
+    @Test func controlPAndNMoveTheSelectionInTheQueryField() throws {
+        let harness = try Harness()
+        harness.controller.open()
+        let model = try #require(harness.controller.model)
+        #expect(model.selectedIndex == 0)
+
+        try harness.type(harness.key("\u{0E}", ignoringModifiers: "n", keyCode: 45, modifiers: .control))
+        #expect(model.selectedIndex == 1)
+        try harness.type(harness.key("\u{0E}", ignoringModifiers: "n", keyCode: 45, modifiers: .control))
+        #expect(model.selectedIndex == 2)
+        try harness.type(harness.key("\u{10}", ignoringModifiers: "p", keyCode: 35, modifiers: .control))
+        #expect(model.selectedIndex == 1)
+        try harness.type(harness.key(String(UnicodeScalar(NSUpArrowFunctionKey)!), keyCode: 126, modifiers: [.numericPad, .function]))
+        #expect(model.selectedIndex == 0)
+        try harness.type(harness.key(String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 125, modifiers: [.numericPad, .function]))
+        #expect(model.selectedIndex == 1)
+        harness.controller.close()
+    }
+
+    @Test func thePaletteNarrowsToFitANarrowWindow() throws {
+        #expect(CommandPaletteController.width(forContentWidth: 900) == Size.palette)
+        #expect(CommandPaletteController.width(forContentWidth: Size.palette + 2 * Spacing.lg) == Size.palette)
+        #expect(CommandPaletteController.width(forContentWidth: 400) == 400 - 2 * Spacing.lg)
+
+        let wide = try Harness()
+        wide.controller.open()
+        #expect(wide.window.childWindows?.first?.frame.width == Size.palette)
+        wide.controller.close()
+
+        let narrow = try Harness(width: 400)
+        narrow.controller.open()
+        let panel = try #require(narrow.window.childWindows?.first)
+        #expect(panel.frame.width == 400 - 2 * Spacing.lg)
+        #expect(panel.frame.minX >= narrow.window.frame.minX)
+        #expect(panel.frame.maxX <= narrow.window.frame.maxX)
+        narrow.controller.close()
+    }
+
+    @Test func typingFiltersAndTabShowsTheItemsActions() throws {
+        let harness = try Harness()
+        harness.controller.open()
+        let model = try #require(harness.controller.model)
+
+        for character in "thing" {
+            try harness.type(harness.key(String(character), keyCode: 0))
+        }
+        #expect(model.query == "thing")
+        #expect(model.selectedRow?.entry.title == "Thing one")
+
+        try harness.type(harness.key("\t", keyCode: 48))
+        #expect(model.actionsTarget?.title == "Thing one")
+        #expect(model.rows.map(\.entry.title) == ["Copy Name"])
+        harness.controller.close()
+    }
+
+    @Test func returnRunsTheSelectedRowClosesAndRemembersTheItem() throws {
+        let harness = try Harness()
+        harness.controller.open()
+        for character in "thing" {
+            try harness.type(harness.key(String(character), keyCode: 0))
+        }
+        try harness.type(harness.key("\r", keyCode: 36))
+        #expect(harness.log.entries == ["open one"])
+        #expect(!harness.controller.isOpen)
+        #expect(harness.controller.registry.recents.ids == ["thing/one"])
+    }
+
+    @Test func escClosesFromTheItemActionsInOnePress() throws {
+        let harness = try Harness()
+        harness.controller.open()
+        for character in "thing" {
+            try harness.type(harness.key(String(character), keyCode: 0))
+        }
+        try harness.type(harness.key("\t", keyCode: 48))
+        try harness.pressEscape()
+        #expect(!harness.controller.isOpen)
+    }
+}
+
+@MainActor
+private struct Harness {
+    let window: NSWindow
+    let controller: CommandPaletteController
+    let log = Log()
+
+    init(width: CGFloat = 900) throws {
+        window = NSWindow(
+            contentRect: CGRect(x: -30000, y: -30000, width: width, height: 600),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
+        let log = log
+        registry.register(.init(id: "things", screen: .pullRequests, items: {
+            [
+                .item("thing/one", group: "Things", title: "Thing one", systemImage: "circle", actions: [
+                    .action("thing/one/copy", title: "Copy Name", systemImage: "doc.on.doc", shortcut: "⇧⌘C") { log.add("copy one") },
+                ]) { log.add("open one") },
+            ]
+        }, actions: {
+            ["A", "B", "C"].map { name in .action("action/\(name)", title: "Action \(name)", systemImage: "circle") { log.add(name) } }
+        }))
+        controller = CommandPaletteController(registry: registry)
+        controller.currentScreen = { .pullRequests }
+        controller.attach(to: window)
+    }
+
+    func key(_ characters: String, ignoringModifiers: String? = nil, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: ignoringModifiers ?? characters,
+            isARepeat: false,
+            keyCode: keyCode
+        )!
+    }
+
+    /// Sends the key through the query field's own key bindings, as typing does.
+    func type(_ event: NSEvent) throws {
+        let panel = try #require(window.childWindows?.first)
+        let editor = try #require(panel.firstResponder as? NSTextView)
+        editor.interpretKeyEvents([event])
+    }
+
+    func pressEscape() throws {
+        try type(key("\u{1B}", keyCode: 53))
+    }
+}
+
+private final class FocusableView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
