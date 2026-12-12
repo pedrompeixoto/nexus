@@ -1,0 +1,153 @@
+import Foundation
+import Synchronization
+@testable import Nexus
+
+/// Stands in for `gh`: returns a set result, or throws.
+final class FakeProcessRunner: ProcessRunning {
+    struct Call: Equatable {
+        let executable: URL
+        let arguments: [String]
+    }
+
+    private let result: Result<ProcessResult, any Error>
+    private let calls = Mutex<[Call]>([])
+
+    init(_ result: Result<ProcessResult, any Error>) {
+        self.result = result
+    }
+
+    var recordedCalls: [Call] { calls.withLock { $0 } }
+
+    func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {
+        calls.withLock { $0.append(Call(executable: executable, arguments: arguments)) }
+        return try result.get()
+    }
+}
+
+/// Stands in for the network: answers each request with `respond`.
+final class FakeTransport: HTTPTransport {
+    private let respond: @Sendable (URLRequest) throws -> (Data, Int)
+    private let requests = Mutex<[URLRequest]>([])
+
+    init(respond: @escaping @Sendable (URLRequest) throws -> (Data, Int)) {
+        self.respond = respond
+    }
+
+    convenience init(status: Int = 200, json: String) {
+        self.init { _ in (Data(json.utf8), status) }
+    }
+
+    var recordedRequests: [URLRequest] { requests.withLock { $0 } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.withLock { $0.append(request) }
+        let (data, status) = try respond(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        return (data, response)
+    }
+}
+
+struct FakeTokenProvider: GitHubTokenProviding {
+    var result: Result<String, GitHubError> = .success("test-token")
+
+    func token() async throws -> String {
+        try result.get()
+    }
+}
+
+/// Stands in for GitHub search: each `load()` returns the next result.
+final class FakeLoader: PullRequestLoading {
+    private let results: Mutex<[Result<PullRequestLoad, GitHubError>]>
+
+    init(_ results: [Result<PullRequestLoad, GitHubError>]) {
+        self.results = Mutex(results)
+    }
+
+    func load() async throws -> PullRequestLoad {
+        try results.withLock { $0.removeFirst() }.get()
+    }
+}
+
+/// Stands in for a `gh` that never answers, until it's cancelled.
+final class HangingProcessRunner: ProcessRunning {
+    private let cancelled = Mutex(false)
+
+    var wasCancelled: Bool { cancelled.withLock { $0 } }
+
+    func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {
+        do {
+            try await Task.sleep(for: .seconds(3600))
+        } catch {
+            cancelled.withLock { $0 = true }
+            throw error
+        }
+        return ProcessResult(exitCode: 0, standardOutput: Data())
+    }
+}
+
+/// The search query and cursor a GraphQL request asked for.
+func searchVariables(of request: URLRequest) -> (query: String, after: String?) {
+    struct Body: Decodable {
+        struct Variables: Decodable {
+            let query: String
+            let after: String?
+        }
+
+        let variables: Variables
+    }
+    let body = try! JSONDecoder().decode(Body.self, from: request.httpBody!)
+    return (body.variables.query, body.variables.after)
+}
+
+func makePullRequest(
+    _ id: String,
+    updated: TimeInterval,
+    title: String = "A change",
+    author: String = "someone"
+) -> PullRequest {
+    PullRequest(
+        id: id,
+        number: 1,
+        title: title,
+        url: URL(string: "https://github.com/o/r/pull/1")!,
+        repository: "o/r",
+        author: author,
+        isDraft: false,
+        review: .reviewRequired,
+        checks: .passing,
+        updatedAt: Date(timeIntervalSince1970: updated)
+    )
+}
+
+/// A search response page with the given PR nodes, as GitHub sends it.
+func searchPage(nodes: [String], hasNextPage: Bool = false, endCursor: String? = nil) -> String {
+    let cursor = endCursor.map { "\"\($0)\"" } ?? "null"
+    return """
+        {"data":{"search":{"pageInfo":{"hasNextPage":\(hasNextPage),"endCursor":\(cursor)},
+        "nodes":[\(nodes.joined(separator: ","))]}}}
+        """
+}
+
+func prNode(
+    id: String,
+    number: Int = 1,
+    updatedAt: String = "2026-12-01T10:00:00Z",
+    isDraft: Bool = false,
+    reviewDecision: String? = nil,
+    author: String? = "octocat",
+    reviewRequests: Int = 0,
+    latestReviews: [String] = [],
+    rollup: String? = nil
+) -> String {
+    let decision = reviewDecision.map { "\"\($0)\"" } ?? "null"
+    let authorJSON = author.map { "{\"login\":\"\($0)\"}" } ?? "null"
+    let reviews = latestReviews.map { "{\"state\":\"\($0)\"}" }.joined(separator: ",")
+    let rollupJSON = rollup.map { "{\"state\":\"\($0)\"}" } ?? "null"
+    return """
+        {"id":"\(id)","number":\(number),"title":"Title \(id)","url":"https://github.com/acme/app/pull/\(number)",
+        "isDraft":\(isDraft),"updatedAt":"\(updatedAt)","reviewDecision":\(decision),"author":\(authorJSON),
+        "repository":{"nameWithOwner":"acme/app"},"reviewRequests":{"totalCount":\(reviewRequests)},
+        "latestOpinionatedReviews":{"nodes":[\(reviews)]},
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":\(rollupJSON)}}]}}
+        """
+}

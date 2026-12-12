@@ -23,6 +23,11 @@ description = "Build the macOS app (Debug) into apps/macos/build"
 dir = "apps/macos"
 run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build build"
 
+[tasks."macos:test"]
+description = "Run the macOS app's unit tests"
+dir = "apps/macos"
+run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test"
+
 [tasks."macos:run"]
 description = "Build the macOS app and launch it"
 depends = ["macos:build"]
