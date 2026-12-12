@@ -1,0 +1,298 @@
+import Foundation
+import Observation
+import OSLog
+
+@Observable
+final class AgentsModel {
+    static let endedLifetime: TimeInterval = 60 * 60
+    static let housekeepingInterval: Duration = .seconds(30)
+    static let alertScheme = "nexus"
+
+    private(set) var sessions: [String: AgentSession] = [:]
+    private(set) var listenerError: String?
+    var selection: String?
+
+    @ObservationIgnored private let alerts: any AlertDelivering
+    @ObservationIgnored private let branches: any BranchReading
+    @ObservationIgnored private let sessionList: (any AgentSessionListing)?
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var socket: AgentEventSocket?
+    @ObservationIgnored private var branchLookups: Set<String> = []
+    @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
+    private nonisolated static let log = Logger(subsystem: "com.pmpp.Nexus", category: "agents")
+
+    init(
+        alerts: any AlertDelivering,
+        branches: any BranchReading = GitBranchReader(),
+        sessionList: (any AgentSessionListing)? = ClaudeSessionDirectory.default,
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.alerts = alerts
+        self.branches = branches
+        self.sessionList = sessionList
+        self.now = now
+    }
+
+
+    func startListening(at url: URL = AgentPaths.socket) {
+        socket?.stop()
+        let socket = AgentEventSocket(url: url) { [weak self] data in
+            let event: AgentEvent?
+            do {
+                event = try AgentMessage.decode(data, receivedAt: Date())
+            } catch {
+                Self.log.debug("Dropped an agent message: \(String(describing: error))")
+                return
+            }
+            guard let event else { return }
+            Task { @MainActor in self?.receive(event) }
+        }
+        do {
+            try socket.start()
+            self.socket = socket
+            listenerError = nil
+        } catch {
+            self.socket = nil
+            listenerError = error.message
+        }
+    }
+
+    func stopListening() {
+        socket?.stop()
+        socket = nil
+    }
+
+    /// Seeds sessions that started before Nexus, then keeps the list tidy.
+    func run() async {
+        seedFromSessionList()
+        while !Task.isCancelled {
+            housekeeping()
+            try? await Task.sleep(for: Self.housekeepingInterval)
+        }
+    }
+
+
+    func receive(_ event: AgentEvent) {
+        let key = AgentSession.key(event.source, event.sessionID)
+        let parentKey = event.parentID.map { AgentSession.key(event.source, $0) }
+        if let parentKey, sessions[parentKey] == nil {
+            sessions[parentKey] = AgentSession(
+                id: parentKey, source: event.source, sessionID: event.parentID!, cwd: event.cwd,
+                status: .working, startedAt: event.timestamp, updatedAt: event.timestamp
+            )
+            lookUpBranch(parentKey, in: event.cwd)
+            lookUpName(parentKey)
+        }
+
+        let isNew = sessions[key] == nil
+        var session = sessions[key] ?? AgentSession(
+            id: key, source: event.source, sessionID: event.sessionID, parentID: parentKey,
+            status: .idle, startedAt: event.timestamp, updatedAt: event.timestamp
+        )
+        // A session that ended comes back only when it's resumed; anything
+        // else is a late event from before it ended.
+        if session.status == .ended, ![.started, .promptSubmitted].contains(event.kind) { return }
+
+        let previous = session.status
+        let cwdChanged = event.cwd != nil && event.cwd != session.cwd
+        session.status = event.kind.status(isSubagent: session.isSubagent)
+        session.updatedAt = event.timestamp
+        session.endedAt = session.status == .ended ? event.timestamp : nil
+        if let name = event.name { session.name = name }
+        if let agentType = event.agentType { session.agentType = agentType }
+        if let cwd = event.cwd { session.cwd = cwd }
+        if let activity = event.activity { session.activity = activity }
+        if let branch = event.branch { session.branch = branch }
+        sessions[key] = session
+
+        if session.status == .ended {
+            endChildren(of: key, at: event.timestamp)
+        }
+        if session.status == .needsMe, previous != .needsMe || isNew {
+            alert(session)
+        }
+        if event.branch == nil, isNew || cwdChanged || [.started, .promptSubmitted, .turnEnded].contains(event.kind) {
+            lookUpBranch(key, in: session.cwd)
+        }
+        if session.name == nil, !session.isSubagent, isNew || [.started, .promptSubmitted, .turnEnded].contains(event.kind) {
+            lookUpName(key)
+        }
+    }
+
+    private func endChildren(of key: String, at time: Date) {
+        for (childKey, child) in sessions where child.parentID == key && child.status != .ended {
+            sessions[childKey]?.status = .ended
+            sessions[childKey]?.endedAt = time
+            sessions[childKey]?.updatedAt = time
+        }
+    }
+
+    private func alert(_ session: AgentSession) {
+        let place = [session.folderName, session.branch].compactMap { $0 }.joined(separator: " · ")
+        let alert = Alert(
+            id: "agent-\(session.id)",
+            title: "\(session.displayName) needs you",
+            subtitle: place,
+            body: session.activity ?? "Waiting for you",
+            spokenText: "\(session.displayName) needs you",
+            url: Self.alertURL(for: session.id),
+            group: "agents"
+        )
+        let alerts = alerts
+        track { await alerts.deliver([alert]) }
+    }
+
+    static func alertURL(for key: String) -> URL {
+        var components = URLComponents()
+        components.scheme = alertScheme
+        components.host = "agents"
+        components.queryItems = [URLQueryItem(name: "session", value: key)]
+        return components.url!
+    }
+
+    static func sessionKey(fromAlertURL url: URL) -> String? {
+        guard url.scheme == alertScheme, url.host() == "agents" else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value
+    }
+
+    private func lookUpBranch(_ key: String, in folder: String?) {
+        guard let folder, !branchLookups.contains(key) else { return }
+        branchLookups.insert(key)
+        let branches = branches
+        track { [weak self] in
+            let branch = await branches.branch(in: folder)
+            guard let self else { return }
+            branchLookups.remove(key)
+            guard sessions[key]?.cwd == folder else { return }
+            sessions[key]?.branch = branch
+        }
+    }
+
+    private func lookUpName(_ key: String) {
+        guard let sessionList, let sessionID = sessions[key]?.sessionID else { return }
+        track { [weak self] in
+            let entries = await Self.entries(of: sessionList)
+            guard let self, let entry = entries.first(where: { $0.sessionId == sessionID }) else { return }
+            sessions[key]?.pid = entry.pid
+            if sessions[key]?.name == nil { sessions[key]?.name = AgentMessage.line(entry.name, limit: 100) }
+        }
+    }
+
+    @concurrent
+    private nonisolated static func entries(of list: any AgentSessionListing) async -> [ClaudeSessionDirectory.Entry] {
+        list.entries()
+    }
+
+
+    func housekeeping() {
+        markExitedSessionsEnded()
+        prune()
+    }
+
+    func prune() {
+        let cutoff = now().addingTimeInterval(-Self.endedLifetime)
+        let expired = Set(sessions.values.filter { ($0.endedAt ?? .distantFuture) <= cutoff }.map(\.id))
+        guard !expired.isEmpty else { return }
+        sessions = sessions.filter { !expired.contains($0.key) && !expired.contains($0.value.parentID ?? "") }
+        if let selection, sessions[selection] == nil {
+            self.selection = rows.first?.id
+        }
+    }
+
+    /// A session that crashed or was killed never sends its end event, so
+    /// check whether the process Claude Code listed for it is still running.
+    private func markExitedSessionsEnded() {
+        guard let sessionList else { return }
+        let time = now()
+        for session in sessions.values where session.status != .ended {
+            guard let pid = session.pid, !sessionList.isRunning(pid) else { continue }
+            sessions[session.id]?.status = .ended
+            sessions[session.id]?.endedAt = time
+            sessions[session.id]?.updatedAt = time
+            endChildren(of: session.id, at: time)
+        }
+    }
+
+    func seedFromSessionList() {
+        guard let sessionList else { return }
+        for entry in sessionList.entries() where sessionList.isRunning(entry.pid) {
+            let key = AgentSession.key(.claudeCode, entry.sessionId)
+            if let existing = sessions[key] {
+                sessions[key]?.pid = entry.pid
+                if existing.name == nil { sessions[key]?.name = AgentMessage.line(entry.name, limit: 100) }
+                continue
+            }
+            let started = entry.startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now()
+            sessions[key] = AgentSession(
+                id: key, source: .claudeCode, sessionID: entry.sessionId,
+                name: AgentMessage.line(entry.name, limit: 100), cwd: AgentMessage.validPath(entry.cwd),
+                status: entry.status == "busy" ? .working : .idle,
+                startedAt: started, updatedAt: started, pid: entry.pid
+            )
+            lookUpBranch(key, in: sessions[key]?.cwd)
+        }
+    }
+
+
+    var activeRows: [AgentRow] { rows(ended: false) }
+    var endedRows: [AgentRow] { rows(ended: true) }
+    var rows: [AgentRow] { activeRows + endedRows }
+
+    var needsMeCount: Int { sessions.values.count(where: { $0.status == .needsMe }) }
+
+    var selectedSession: AgentSession? { selection.flatMap { sessions[$0] } }
+
+    private func rows(ended: Bool) -> [AgentRow] {
+        let children = Dictionary(grouping: sessions.values.filter { $0.parentID != nil }, by: { $0.parentID! })
+        let top = sessions.values.filter { $0.parentID == nil && ($0.status == .ended) == ended }
+        func rank(_ session: AgentSession) -> AgentStatus {
+            children[session.id, default: []].contains { $0.status == .needsMe } ? .needsMe : session.status
+        }
+        return top.sorted { Self.order(rank($0), $0, rank($1), $1) }.flatMap { session in
+            let nested = children[session.id, default: []].sorted { Self.order($0.status, $0, $1.status, $1) }
+            return [AgentRow(session: session, isChild: false, showsFolder: true, showsBranch: true)] + nested.map { child in
+                AgentRow(
+                    session: child, isChild: true,
+                    showsFolder: child.cwd != session.cwd,
+                    showsBranch: child.branch != session.branch
+                )
+            }
+        }
+    }
+
+    private static func order(_ lhsRank: AgentStatus, _ lhs: AgentSession, _ rhsRank: AgentStatus, _ rhs: AgentSession) -> Bool {
+        if lhsRank != rhsRank { return lhsRank < rhsRank }
+        if lhs.startedAt != rhs.startedAt { return lhs.startedAt > rhs.startedAt }
+        return lhs.id < rhs.id
+    }
+
+
+    func moveSelection(by offset: Int) {
+        let rows = rows
+        guard !rows.isEmpty else { return }
+        guard let index = rows.firstIndex(where: { $0.id == selection }) else {
+            selection = (offset >= 0 ? rows.first : rows.last)?.id
+            return
+        }
+        selection = rows[min(max(index + offset, 0), rows.count - 1)].id
+    }
+
+    func selectFirst() { selection = rows.first?.id }
+    func selectLast() { selection = rows.last?.id }
+
+
+    private func track(_ work: @escaping () async -> Void) {
+        let id = UUID()
+        pending[id] = Task {
+            await work()
+            pending[id] = nil
+        }
+    }
+
+    /// Waits for the branch lookups, name lookups and alerts already started.
+    func settle() async {
+        while let task = pending.values.first {
+            await task.value
+        }
+    }
+}
