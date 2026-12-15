@@ -30,17 +30,24 @@ GitHub Actions runs the token check and the unit tests, and packages the app,
 on every PR and every commit on `main`
 ([`ci.yml`](.github/workflows/ci.yml)).
 
-To release what's on `main`:
+To release what's on `main`, open the
+[Release workflow](https://github.com/pedrompeixoto/nexus/actions/workflows/release.yml),
+press **Run workflow** and pick what to release:
 
-```sh
-mise run release 0.0.1
-```
+| Choice | Version after 0.0.1 |
+|---|---|
+| patch | 0.0.2 |
+| minor | 0.1.0 |
+| major | 1.0.0 |
 
-It tags the commit `v0.0.1`. The tag starts
-[`release.yml`](.github/workflows/release.yml), which runs the same checks,
-builds the app with that version and publishes a GitHub release with the zip,
-its checksum and notes from the merged PRs. Nothing is published if a check
-fails or the tag isn't on `main`.
+[`release.yml`](.github/workflows/release.yml) runs the same checks, builds the
+app with that version, tags the commit and publishes a GitHub release with the
+zip, its checksum and notes from the merged PRs. If a check fails, it creates no
+tag and no release.
+
+From a terminal, `gh workflow run release.yml -f bump=patch` does the same.
+`mise run release 0.0.2` releases an exact version by pushing its tag, and so
+does any other `v0.0.2` tag on `main`. If that run fails, the tag stays.
 
 Releases aren't signed with an Apple Developer ID or notarized yet, so macOS
 blocks a copy downloaded with a browser until you allow it.

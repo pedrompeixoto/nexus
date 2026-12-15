@@ -105,6 +105,7 @@ every worktree shares.
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/run_app.py` | Runs the dev and QA copies of the app |
 | `scripts/package_app.sh` | Builds the Release configuration with a version and zips it. Builds from Xcode and the other tasks say 0.0.0 |
+| `scripts/next_version.sh` | Prints the version after the latest release tag, for the release form |
 | `scripts/release.sh` | Tags `main` as a new version, which GitHub Actions then builds and publishes |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
