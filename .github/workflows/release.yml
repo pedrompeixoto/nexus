@@ -1,15 +1,26 @@
 name: Release
+run-name: Release ${{ inputs.bump || github.ref_name }}
 
-# `mise run release <version>` pushes the tag that starts this.
 on:
+  # The "Run workflow" form on the Actions page. Publishing creates the tag, so a
+  # run that fails leaves nothing behind.
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "What to release: patch (0.0.1 → 0.0.2), minor (0.0.1 → 0.1.0) or major (0.0.1 → 1.0.0)"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+  # `mise run release <version>`, or a tag made any other way.
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: write
 
+# One at a time, so two runs of the form can't pick the same version.
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
 
 jobs:
   release:
@@ -21,8 +32,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check that the tag is on main
+      - name: Check that the commit is on main
         run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main."; exit 1; }
+      - name: Pick the version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ -n "$BUMP" ]; then
+            released=$(git tag --points-at HEAD 'v*')
+            if [ -n "$released" ]; then
+              echo "::error::main is already released as $released. Merge something first."
+              exit 1
+            fi
+            version=$(apps/macos/scripts/next_version.sh "$BUMP")
+          else
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Releasing $version" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Show tool versions
         run: sw_vers && xcodebuild -version
       - name: Check the generated tokens
@@ -31,14 +58,19 @@ jobs:
         working-directory: apps/macos
         run: xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
       - name: Package the macOS app
-        run: apps/macos/scripts/package_app.sh "${GITHUB_REF_NAME#v}" "$GITHUB_RUN_NUMBER"
+        run: apps/macos/scripts/package_app.sh "$VERSION" "$GITHUB_RUN_NUMBER"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          sed "s/VERSION/$version/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nexus $version" \
-            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
-            "apps/macos/build/release/Nexus-$version.zip" \
-            "apps/macos/build/release/Nexus-$version.zip.sha256"
+          tag="v$VERSION"
+          zip="apps/macos/build/release/Nexus-$VERSION.zip"
+          # GitHub's own "Draft a new release" page makes the release with the tag.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
+          else
+            sed "s/VERSION/$VERSION/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "Nexus $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "$zip" "$zip.sha256"
+          fi
+          echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag" | tee -a "$GITHUB_STEP_SUMMARY"
