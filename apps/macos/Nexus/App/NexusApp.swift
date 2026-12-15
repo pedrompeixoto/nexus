@@ -12,6 +12,7 @@ struct NexusApp: App {
             } else {
                 AppShell(
                     navigation: appDelegate.navigation,
+                    dotfiles: appDelegate.dotfiles,
                     agents: appDelegate.agents,
                     agentConnection: appDelegate.agentConnection,
                     agentPreferences: appDelegate.agentPreferences
@@ -28,6 +29,7 @@ struct NexusApp: App {
                 alertSettings: appDelegate.alertSettings,
                 notifier: appDelegate.notifier,
                 commentWatcher: appDelegate.commentWatcher,
+                dotfilesSettings: appDelegate.dotfilesSettings,
                 agentConnection: appDelegate.agentConnection,
                 agents: appDelegate.agents,
                 agentPreferences: appDelegate.agentPreferences

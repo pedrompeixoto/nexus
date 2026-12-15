@@ -24,6 +24,22 @@ struct AgentsView: View {
             connection.refresh()
         }
         .focusedSceneValue(\.copyLink, model.selectedSession.flatMap(copyAction))
+        .paletteSource("agents", screen: .agents, actions: { paletteActions })
+    }
+
+    private var paletteActions: [PaletteEntry] {
+        guard model.listenerError == nil else {
+            return [.action("agents/retry", title: "Retry Listening for Agents", systemImage: "arrow.clockwise") { model.startListening() }]
+        }
+        guard let session = model.selectedSession else { return [] }
+        let hasLink = session.issue.flatMap(preferences.issueURL) != nil
+        return AgentPalette.sessionActions(
+            session,
+            openIssue: hasLink ? { open(session) } : nil,
+            copyLink: hasLink ? { copyAction(session)?() } : nil,
+            copy: { copy($0, done: "Copied") },
+            openShortcut: "↵"
+        )
     }
 
     private var header: some View {
@@ -60,29 +76,35 @@ struct AgentsView: View {
 
     @ViewBuilder private var content: some View {
         if let error = model.listenerError {
-            AgentsStateMessage(
+            StateMessage(
                 systemImage: "exclamationmark.triangle",
                 title: "Nexus can't listen for agents",
                 message: error
             ) {
+                EmptyView()
+            } actions: {
                 Button("Retry") { model.startListening() }
                     .buttonStyle(.nexus(.primary))
             }
         } else if model.sessions.isEmpty {
             if connection.isConnected || connection.state == .checking {
-                AgentsStateMessage(
+                StateMessage(
                     systemImage: "terminal",
                     title: "No agents running",
                     message: "Start a Claude Code session and it shows up here within a few seconds."
                 ) {
+                    EmptyView()
+                } actions: {
                     settingsButton(.secondary)
                 }
             } else {
-                AgentsStateMessage(
+                StateMessage(
                     systemImage: "powerplug",
                     title: "Connect Claude Code",
                     message: "Nexus lists your agents once Claude Code sends it events. Connect it in Settings, which shows the hooks before adding them."
                 ) {
+                    EmptyView()
+                } actions: {
                     settingsButton(.primary)
                 }
             }
@@ -264,35 +286,5 @@ struct AgentsView: View {
         case .open: model.selectedSession.map(open)
         case .copy: model.selectedSession.flatMap(copyAction)?()
         }
-    }
-}
-
-private struct AgentsStateMessage<Actions: View>: View {
-    let systemImage: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Spacing.md) {
-            Image(systemName: systemImage)
-                .textStyle(.title)
-                .foregroundStyle(Color.textSecondary)
-                .accessibilityHidden(true)
-            Text(title)
-                .textStyle(.headline)
-                .foregroundStyle(Color.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .textStyle(.body)
-                .foregroundStyle(Color.textSecondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: Spacing.sm) {
-                actions
-            }
-            .padding(.top, Spacing.sm)
-        }
-        .padding(Spacing.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

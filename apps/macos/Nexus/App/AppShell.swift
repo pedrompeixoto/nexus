@@ -8,19 +8,25 @@ struct AppShell: View {
     // Views' models live as long as the window, so switching away and back
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
+    let dotfiles: DotfilesModel
+    @State private var palette: PaletteRegistry
 
     init(
         navigation: AppNavigation,
+        pullRequests: PullRequestsModel = PullRequestsModel(),
+        dotfiles: DotfilesModel,
         agents: AgentsModel,
         agentConnection: AgentConnection,
         agentPreferences: AgentPreferences,
-        pullRequests: PullRequestsModel = PullRequestsModel()
+        palette: PaletteRegistry = PaletteRegistry()
     ) {
         self.navigation = navigation
         self.agents = agents
         self.agentConnection = agentConnection
         self.agentPreferences = agentPreferences
         _pullRequests = State(initialValue: pullRequests)
+        self.dotfiles = dotfiles
+        _palette = State(initialValue: palette)
     }
 
     var body: some View {
@@ -37,12 +43,21 @@ struct AppShell: View {
                 .background(Color.background)
         }
         .focusedSceneValue(\.navigate, NavigateAction { navigation.selection = $0 })
+        .appPaletteActions()
+        .paletteSource(PullRequestPalette.itemSource(pullRequests, recents: palette.recents))
+        .paletteSource(AgentPalette.itemSource(agents, preferences: agentPreferences, recents: palette.recents) { key in
+            navigation.selection = .agents
+            agents.selection = key
+        })
+        .commandPalette(palette, selection: $navigation.selection)
     }
 
     @ViewBuilder private var detail: some View {
         switch navigation.selection {
         case .pullRequests, nil:
             PullRequestsView(model: pullRequests)
+        case .dotfiles:
+            DotfilesView(model: dotfiles)
         case .agents:
             AgentsView(model: agents, connection: agentConnection, preferences: agentPreferences)
         }

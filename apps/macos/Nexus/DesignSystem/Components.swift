@@ -194,23 +194,78 @@ struct CodeBlock: View {
     }
 }
 
-struct NexusTextField: View {
-    let label: String
-    @Binding var text: String
-    var prompt = ""
-    var monospaced = false
-    var isInvalid = false
-
-    @FocusState private var isFocused: Bool
-    @Environment(\.isEnabled) private var isEnabled
+struct StateMessage<Detail: View, Actions: View>: View {
+    let systemImage: String
+    let title: String
+    let message: String
+    @ViewBuilder let detail: Detail
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(Color.textSecondary))
+        VStack(spacing: Spacing.md) {
+            Image(systemName: systemImage)
+                .textStyle(.title)
+                .foregroundStyle(Color.textSecondary)
+                .accessibilityHidden(true)
+            Text(title)
+                .textStyle(.headline)
+                .foregroundStyle(Color.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .textStyle(.body)
+                .foregroundStyle(Color.textSecondary)
+                .multilineTextAlignment(.center)
+            detail
+            HStack(spacing: Spacing.sm) {
+                actions
+            }
+            .padding(.top, Spacing.sm)
+        }
+        .padding(Spacing.xxl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct NexusTextField<Trailing: View>: View {
+    let label: String
+    @Binding var text: String
+    var placeholder = ""
+    var monospaced = false
+    var help: String?
+    var error: String?
+    @ViewBuilder var trailing: Trailing
+
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(label)
+                .textStyle(.caption)
+                .foregroundStyle(Color.textSecondary)
+                .accessibilityHidden(true)
+            HStack(spacing: Spacing.sm) {
+                field
+                trailing
+            }
+            if let message = error ?? help {
+                Text(message)
+                    .textStyle(.caption)
+                    .foregroundStyle(error == nil ? Color.textSecondary : Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var field: some View {
+        TextField(label, text: $text, prompt: placeholderText)
             .textFieldStyle(.plain)
-            .labelsHidden()
             .textStyle(monospaced ? .code : .body)
             .foregroundStyle(Color.textPrimary)
+            .autocorrectionDisabled()
             .focused($isFocused)
+            .onExitCommand { isFocused = false }
             .padding(.horizontal, Spacing.md)
             .frame(height: Size.control)
             .background {
@@ -220,10 +275,23 @@ struct NexusTextField: View {
             }
             .focusRing(isFocused && isEnabled, radius: Radius.md)
             .opacity(isEnabled ? 1 : Opacity.disabled)
+            .accessibilityHint(error ?? help ?? "")
+    }
+
+    private var placeholderText: Text {
+        Text(placeholder)
+            .font(.system(size: TextStyle.body.size, weight: TextStyle.body.weight))
+            .foregroundStyle(Color.textSecondary)
     }
 
     private var borderColor: Color {
-        if isInvalid { return Color.error }
-        return isFocused ? Color.accent : Color.borderStrong
+        if isFocused { return Color.accent }
+        return error == nil ? Color.borderStrong : Color.error
+    }
+}
+
+extension NexusTextField where Trailing == EmptyView {
+    init(label: String, text: Binding<String>, placeholder: String = "", monospaced: Bool = false, help: String? = nil, error: String? = nil) {
+        self.init(label: label, text: text, placeholder: placeholder, monospaced: monospaced, help: help, error: error) { EmptyView() }
     }
 }

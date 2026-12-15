@@ -146,38 +146,6 @@ struct EmptyPullRequestsState: View {
     }
 }
 
-private struct StateMessage<Detail: View, Actions: View>: View {
-    let systemImage: String
-    let title: String
-    let message: String
-    @ViewBuilder let detail: Detail
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Spacing.md) {
-            Image(systemName: systemImage)
-                .textStyle(.title)
-                .foregroundStyle(Color.textSecondary)
-                .accessibilityHidden(true)
-            Text(title)
-                .textStyle(.headline)
-                .foregroundStyle(Color.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .textStyle(.body)
-                .foregroundStyle(Color.textSecondary)
-                .multilineTextAlignment(.center)
-            detail
-            HStack(spacing: Spacing.sm) {
-                actions
-            }
-            .padding(.top, Spacing.sm)
-        }
-        .padding(Spacing.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 private struct CommandChip: View {
     let text: String
 

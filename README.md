@@ -11,36 +11,47 @@ Each app lives in its own folder under `apps/`.
 | Nexus for macOS | [`apps/macos`](apps/macos) | SwiftUI, Swift 6, macOS 27+ |
 
 To build and launch the macOS app: `mise run macos:run`. It needs Xcode.
-Run its tests with `mise run macos:test`. It signs in to GitHub with the
+Run its tests with `mise run macos:test`. ⌘K (or :) opens its command palette,
+which finds every screen, action and loaded pull request. It signs in to GitHub with the
 `gh` CLI's login, so install `gh` and run `gh auth login` once. While it runs,
 it notifies you when someone comments on or replies to you in a PR; pick a
-beep, a spoken alert or silence in Settings (⌘,). Its Agents view (⌘2) shows
-what every Claude Code session and subagent on this Mac is doing, and alerts
-you when one needs you; connect Claude Code in Settings first. See
+beep, a spoken alert or silence in Settings (⌘,). Its Dotfiles view clones
+or pulls your dotfiles repo and runs its setup script with one button. Its
+Agents view (⌘3) shows what every Claude Code session and subagent on this Mac
+is doing, and alerts you when one needs you; connect Claude Code in Settings
+first. See
 [`apps/macos/README.md`](apps/macos/README.md).
 
-## Agents
+## Development loop
 
-The team lead agent works through Nexus tasks in Linear and assigns them to sub agents:
+The `dev-loop` skill works through Nexus tasks in Linear. It runs in the main
+thread of a Claude Code session and gives each task to a subagent:
 
-```sh
-mise run team-lead    # runs: claude --agent team-lead
+```
+/dev-loop            # check Linear every 15 minutes
+/dev-loop PER-110    # run only the issues you name
 ```
 
-It checks Linear every 15 minutes while the session is open, until you tell
-it to stop. Each time, it picks new tasks in **Todo** and checks each one has
-what it needs. If a task
-doesn't, it asks you, or labels it `Needs refinement` with a comment on
+It checks Linear while the session is open, until you tell it to stop. Each
+time, it picks new tasks in **Todo** and checks each one has what it needs. If
+a task doesn't, it asks you, or labels it `Needs refinement` with a comment on
 what's missing. It runs several tasks at once and gives each to a subagent in
 its own worktree. It reviews the work against the task's acceptance criteria.
-Once the work passes, the subagent opens one PR for the task and removes its
-worktree. It keeps its local branch.
+Once the work passes, the subagent opens one PR for the task.
 
-If a subagent finds a bug outside its task, the team lead drafts a Bug issue
+Then a QA agent builds the PR, uses the app and checks each acceptance
+criterion. Problems go back to the subagent, which fixes them in the same PR,
+and QA tests it again. The result is added to the Linear issue, with anything QA
+couldn't test. When QA passes, the subagent removes its worktree and keeps its
+local branch. You merge the PR.
+
+If a subagent finds a bug outside its task, the loop drafts a Bug issue
 and files it only after you approve it.
 
-The agent is defined in
-[`.claude/agents/team-lead.md`](.claude/agents/team-lead.md).
+The skill is defined in
+[`.claude/skills/dev-loop/SKILL.md`](.claude/skills/dev-loop/SKILL.md) and the
+QA agent in [`.claude/agents/qa.md`](.claude/agents/qa.md). To test one PR
+without the loop, ask for the QA agent, for example "run the qa agent on PR 15".
 
 ## Setup
 

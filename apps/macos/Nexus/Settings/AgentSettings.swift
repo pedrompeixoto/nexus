@@ -22,23 +22,13 @@ struct AgentSettings: View {
                 previewRow
             }
             listenerRow
-            SettingsRow(title: "Linear workspace") {
-                if preferences.isWorkspaceInputValid {
-                    Text("Links issue IDs in branch names, such as PER-102, to linear.app/\(preferences.linearWorkspace.isEmpty ? "workspace" : preferences.linearWorkspace).")
-                } else {
-                    Text("Use the workspace's URL key, such as acme in linear.app/acme.")
-                        .foregroundStyle(Color.error)
-                }
-            } control: {
-                NexusTextField(
-                    label: "Linear workspace",
-                    text: $preferences.linearWorkspaceInput,
-                    prompt: "acme",
-                    monospaced: true,
-                    isInvalid: !preferences.isWorkspaceInputValid
-                )
-                .frame(width: Size.settingsField)
-            }
+            SettingsTextRow(
+                label: "Linear workspace",
+                text: $preferences.linearWorkspaceInput,
+                placeholder: "acme",
+                help: "Links issue IDs in branch names, such as PER-102, to linear.app/\(preferences.linearWorkspace.isEmpty ? "workspace" : preferences.linearWorkspace).",
+                error: preferences.isWorkspaceInputValid ? nil : "Use the workspace's URL key, such as acme in linear.app/acme."
+            )
         }
         .onAppear { connection.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

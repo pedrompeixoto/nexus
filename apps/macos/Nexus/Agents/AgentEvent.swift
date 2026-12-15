@@ -8,6 +8,15 @@ nonisolated enum AgentSource: String, Sendable, CaseIterable {
 nonisolated enum AgentStatus: Int, Comparable, Sendable, CaseIterable {
     case needsMe, working, idle, ended
 
+    var title: String {
+        switch self {
+        case .needsMe: "Needs me"
+        case .working: "Working"
+        case .idle: "Idle"
+        case .ended: "Ended"
+        }
+    }
+
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 

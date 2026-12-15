@@ -6,6 +6,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let dotfilesSettings: DotfilesSettings
+    let dotfiles: DotfilesModel
     let navigation = AppNavigation()
     let agents: AgentsModel
     let agentConnection = AgentConnection()
@@ -17,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alertSettings = AlertSettings()
         notifier = Notifier(settings: alertSettings)
         commentWatcher = CommentWatcher(notifier: notifier)
+        dotfilesSettings = DotfilesSettings()
+        dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
         super.init()
     }
@@ -35,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watching?.cancel()
         trackingAgents?.cancel()
         agents.stopListening()
+        // Otherwise a running setup script outlives Nexus.
+        dotfiles.cancel()
     }
 
     func showAgent(_ key: String) {

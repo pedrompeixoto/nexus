@@ -23,28 +23,97 @@ xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedD
 
 Builds are signed to run locally, so no Apple developer team is needed.
 
+## Develop and test at the same time
+
+```sh
+mise run macos:dev                     # run this checkout, reloading on every change
+mise run macos:dev PER-110             # the same for the worktree .worktrees/PER-110
+mise run macos:qa feature/per-110-fix  # build a branch or commit and run it
+```
+
+`macos:dev` watches `Nexus/`, rebuilds when files stop changing and relaunches
+the app in the background. If a build fails it prints the errors and leaves the
+last working copy open. A relaunch starts on the first screen again. Ctrl-C
+stops it and quits its copy. Its comment alerts are silent, because every
+running copy sends its own.
+
+`macos:qa` builds only what's committed, from its own copy of the source, so
+edits and new commits don't affect it. It prints the commit, the app and the
+source folder. Run it again to test a newer commit. Builds stay in
+`build/qa/` in the main checkout until you delete them. To test a feature that
+writes to your home folder, add `--home <dir>`: the app uses that folder
+instead, and keeps your `gh` login. Scripts it runs still get your real `HOME`.
+
+Each copy has its own name (`Nexus Dev per-110`, `Nexus QA per-110`), bundle
+identifier, settings and build folder, so they run next to each other and your
+own Nexus. Both tasks run `scripts/run_app.py`.
+
+### Let agents use the app
+
+[agent-device](https://agent-device.dev) lets an agent read and use a running
+copy of Nexus. mise installs it for this project only. Add its macOS plugin
+once per clone, and give your terminal Accessibility and Screen Recording
+access in System Settings if macOS asks:
+
+```sh
+mise install
+mise run agent-device:setup
+```
+
+Then open a copy by its bundle identifier, with one session per agent:
+
+```sh
+mise x -- agent-device open com.pmpp.Nexus.qa.per-110 --platform macos --session qa-110
+mise x -- agent-device press 'label="Refresh, Shortcut ⌘R"' --session qa-110 --settle
+mise x -- agent-device screenshot /tmp/per-110.png --session qa-110
+mise x -- agent-device close --session qa-110
+```
+
+`mise.toml` turns on its native macOS backend, which acts through
+accessibility. It doesn't move the mouse, and the app can stay behind other
+windows, so several agents can each use their own copy at once. Two agents
+can't share a copy. Use `macos:qa` copies: a dev copy can restart during a
+test.
+
+The native backend can't press keyboard shortcuts, use the menu bar,
+double-click or drag, and it can't select sidebar rows. To change screen, open
+the command palette by typing `:`, then search and press the result:
+
+```sh
+mise x -- agent-device type ":" --session qa-110
+mise x -- agent-device fill 'role="text-field"' "Dotfiles" --session qa-110 --settle
+mise x -- agent-device press 'label="Dotfiles, shortcut ⌘2"' --session qa-110 --settle
+```
+
+Its plugin and state live in `.agent-device/` in the main checkout, which
+every worktree shares.
+
 ## Project layout
 
 | Path | What it is |
 |---|---|
 | `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target, the `NexusHook` hook helper and a shared `Nexus` scheme |
 | `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
+| `Nexus/CommandPalette/` | The command palette (⌘K), its fuzzy search and the registry views add to |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
+| `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
 | `Nexus/Agents/` | The Agents view, Nexus's agent event format, the Claude Code adapter, the event socket and the `settings.json` hooks |
 | `NexusHook/` | `nexus-hook`, the small C helper that agent hooks run to send their events to Nexus |
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
+| `scripts/run_app.py` | Runs the dev and QA copies of the app |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
 `Nexus/`, `NexusTests/` and `NexusHook/` are synchronized folders: files added, moved or
 removed on disk show up in Xcode without editing `project.pbxproj`.
 
 To add a view to the sidebar, add a case to `SidebarItem` and its view to
-`AppShell`. It gets the next ⌘1–⌘9 shortcut and a View menu item.
+`AppShell`. It gets the next ⌘1–⌘9 shortcut, a View menu item and a screen in
+the command palette.
 
 The target turns on default `MainActor` isolation and approachable
 concurrency, as new Xcode app templates do.
@@ -69,7 +138,8 @@ The script reads the tokens through `nexus.resolver.json` once per
 appearance. It needs only `python3`, which comes with Xcode's command line
 tools.
 
-To review the Pull requests and Agents views' and the Settings window's states
+To review the Pull requests, Dotfiles and Agents views', the Settings window's
+and the command palette's states
 visually, render them off-screen in dark and light mode. The renders are a test that's skipped unless
 `NEXUS_RENDER_DIR` names a folder outside the repo. From this folder:
 
@@ -80,6 +150,39 @@ TEST_RUNNER_NEXUS_RENDER_DIR=/tmp/nexus-renders xcodebuild -project Nexus.xcodep
 
 The sidebar renders blank there: the off-screen capture doesn't draw its
 material.
+
+## Command palette
+
+⌘K opens the command palette from anywhere in the app, and : opens it when no
+text field has focus. It follows the Command palette pattern in
+[`DESIGN.md`](../../DESIGN.md): it finds every sidebar screen, the current
+screen's actions and the app's actions with their shortcuts, and the items
+views have loaded, such as open pull requests by title, repo or number. ↑ ↓ or
+⌃p ⌃n move, ↵ runs the selected row, tab shows the selected item's actions,
+and esc closes it. With an empty query it lists the 5 most recently opened
+items that are still loaded, kept across launches, and the current screen's
+actions.
+
+A view adds to the palette without changing the palette's code, in two
+places:
+
+- **Items** go next to the view's model, in `AppShell`, so they're found from
+  every screen even before the view first appears. Build a
+  `PaletteRegistry.Source` with no screen and register it with
+  `.paletteSource(...)` on the shell, as
+  `PullRequestPalette.itemSource(pullRequests, recents: palette.recents)` does.
+- **Actions** go in the view, with its screen, so they show only while it's
+  on screen:
+
+```swift
+.paletteSource("agents", screen: .agents, actions: {
+    [.action("agents/new", title: "New Agent", systemImage: "plus", shortcut: "⌘N") { … }]
+})
+```
+
+The closures run each time the palette opens, so they read current data.
+Actions without a screen work everywhere, as `AppPaletteActions` does for
+Settings. See `PullRequestPalette` for a full example.
 
 ## GitHub sign-in
 
@@ -96,6 +199,32 @@ Running `gh` from the app means the App Sandbox is off for now.
 ⌘, opens the Settings window. It's one page of sections, following the
 Settings pattern in [`DESIGN.md`](../../DESIGN.md). To add settings for a new
 area, add a `SettingsSection` of `SettingsRow`s to `SettingsView`.
+
+## Dotfiles
+
+The Dotfiles view (⌘2) sets up your dotfiles with one button, **Set up
+dotfiles** (⌘↵, also in the View menu and the command palette, with **Copy
+Output**). Set the repository URL in Settings first; the folder
+defaults to `~/dotfiles` and the setup script to `install.sh`. Each run:
+
+1. checks the folder. If it doesn't exist or is empty, Nexus clones into it.
+   Otherwise it must be the repository's top folder, its `origin` must be the
+   URL in Settings (SSH and HTTPS spellings of the same repository match), and
+   it must have no uncommitted changes;
+2. runs `git fetch`, stops if the branch has diverged from its upstream, and
+   fast-forwards with `git merge --ff-only @{upstream}`. It never merges or
+   overwrites local work;
+3. runs the setup script from the repository folder, with your login shell
+   (`$SHELL`, falling back to your account's shell, then `/bin/zsh`). The script
+   needs no shebang or execute bit.
+
+Every command runs through `$SHELL -l -c`, so `PATH`, Homebrew and your SSH
+agent match your terminal. Git uses your own Git setup and SSH keys, with
+`GIT_TERMINAL_PROMPT=0` and no input, so nothing waits for a password: a
+script that asks for input or `sudo` fails and shows its output. The view
+shows each step, the live output and the result, including the step that
+failed and its exit status. The output stays until the next run; the last
+run's result and time are kept between launches.
 
 ## Comment notifications
 
@@ -132,7 +261,7 @@ log stream --level debug --predicate 'subsystem == "com.pmpp.Nexus"'
 
 ## Agents
 
-The Agents view (⌘2) lists every Claude Code session on this Mac, with its
+The Agents view (⌘3) lists every Claude Code session on this Mac, with its
 subagents nested under it: its name, folder, branch, status (Working,
 Needs me, Idle or Ended), current activity, and when it started and last
 updated. A branch that names a Linear issue, such as `feature/per-102-...`,
@@ -147,8 +276,13 @@ the file up to `settings.json.nexus-backup` first and changes no other
 setting or hook. **Disconnect** removes only Nexus's entries, which it finds
 by the helper's path, and offers Undo (⌘Z).
 
+The command palette finds agents by name from any screen, and on the Agents
+screen lists the selected agent's actions.
+
 Each hook runs `nexus-hook claude-code` from
 `~/Library/Application Support/Nexus/`, a copy of the helper in the app.
+Dev and QA copies use a folder with their own name there, such as `Nexus Dev`,
+so they don't take events from the Nexus you use. Connect each copy on its own.
 It sends the hook's JSON to the `agents.sock` socket in the same folder and
 always exits 0 with no output. With Nexus closed, the connect fails at once
 and the hook takes a few milliseconds. Nexus accepts connections only from

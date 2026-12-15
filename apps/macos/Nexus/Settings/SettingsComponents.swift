@@ -66,6 +66,30 @@ extension SettingsRow where Subtitle == Text {
     }
 }
 
+struct SettingsTextRow<Trailing: View>: View {
+    let label: String
+    @Binding var text: String
+    var placeholder = ""
+    var help: String
+    var error: String?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        NexusTextField(label: label, text: $text, placeholder: placeholder, monospaced: true, help: help, error: error) {
+            trailing
+        }
+        .padding(.horizontal, Spacing.md)
+        .padding(.vertical, Spacing.sm)
+        .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+    }
+}
+
+extension SettingsTextRow where Trailing == EmptyView {
+    init(label: String, text: Binding<String>, placeholder: String = "", help: String, error: String?) {
+        self.init(label: label, text: text, placeholder: placeholder, help: help, error: error) { EmptyView() }
+    }
+}
+
 struct SettingsStatus: View {
     enum Tone {
         case neutral, success, warning

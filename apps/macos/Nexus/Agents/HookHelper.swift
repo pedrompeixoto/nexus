@@ -5,8 +5,13 @@ nonisolated enum AgentPaths {
     /// The helper and the socket share a folder: the helper looks for the
     /// socket next to itself. Hook commands point at this copy of the helper,
     /// not the one in the app, so they keep working when the app moves.
-    static var folder: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Nexus", isDirectory: true)
+    ///
+    /// Named after the app, so a dev or QA copy, such as "Nexus Dev", doesn't
+    /// take over the socket of the Nexus you use.
+    static var folder: URL { folder(appName: Bundle.main.infoDictionary?["CFBundleName"] as? String) }
+
+    static func folder(appName: String?) -> URL {
+        URL.applicationSupportDirectory.appendingPathComponent(appName ?? "Nexus", isDirectory: true)
     }
 
     static var helper: URL { folder.appendingPathComponent("nexus-hook") }

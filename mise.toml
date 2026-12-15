@@ -1,6 +1,19 @@
 # mise (https://mise.jdx.dev) runs this project's tasks. List them with
 # `mise tasks`; run one with `mise run <task>`.
 
+[tools]
+# Lets agents use the app. Keep the version in step with tasks.agent-device:setup.
+"npm:agent-device" = "0.22.4"
+
+[env]
+# Keep agent-device's plugins and state in the main checkout, shared by every
+# worktree, instead of in ~/.agent-device.
+AGENT_DEVICE_HOME = "{{ exec(command='git rev-parse --path-format=absolute --git-common-dir') | trim | dirname }}/.agent-device"
+AGENT_DEVICE_STATE_DIR = "{{ env.AGENT_DEVICE_HOME }}/state"
+# Act through accessibility, so agents don't take over the mouse.
+AGENT_DEVICE_MACOS_APP_BACKEND = "native"
+AGENT_DEVICE_NO_UPDATE_NOTIFIER = "1"
+
 [tasks.setup]
 description = "Turn on the project's git hooks"
 run = "git config core.hooksPath .githooks"
@@ -34,11 +47,24 @@ depends = ["macos:build"]
 dir = "apps/macos"
 run = "open build/Build/Products/Debug/Nexus.app"
 
+[tasks."macos:dev"]
+description = "Run the macOS app and reload it whenever its source changes"
+usage = 'arg "[worktree]" default="" help="Worktree to watch: a path or a name in .worktrees, such as PER-110"'
+run = 'python3 apps/macos/scripts/run_app.py dev "$usage_worktree"'
+
+[tasks."macos:qa"]
+description = "Build a commit of the macOS app and run it, unaffected by later changes"
+usage = '''
+arg "[ref]" default="HEAD" help="Branch or commit to test"
+flag "--home <dir>" default="" help="Folder the app uses as the home folder, to protect the real one"
+'''
+run = 'python3 apps/macos/scripts/run_app.py qa "$usage_ref" --home "$usage_home"'
+
+[tasks."agent-device:setup"]
+description = "Install agent-device's macOS plugin for this project"
+run = "agent-device plugins add @agent-device/macos@0.22.4"
+
 [tasks."macos:open"]
 description = "Open the macOS app project in Xcode"
 dir = "apps/macos"
 run = "open Nexus.xcodeproj"
-
-[tasks.team-lead]
-description = "Start the team lead agent, which works through Linear tasks"
-run = "claude --agent team-lead"

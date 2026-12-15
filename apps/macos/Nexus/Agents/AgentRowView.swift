@@ -126,10 +126,10 @@ struct AgentRowView: View {
 
     private var statusBadge: Badge {
         switch session.status {
-        case .needsMe: Badge(label: "Needs me", variant: .warning, systemImage: "hand.raised")
-        case .working: Badge(label: "Working", variant: .accent, systemImage: "bolt")
-        case .idle: Badge(label: "Idle", variant: .success, systemImage: "checkmark.circle")
-        case .ended: Badge(label: "Ended", variant: .neutral, systemImage: "stop.circle")
+        case .needsMe: Badge(label: session.status.title, variant: .warning, systemImage: "hand.raised")
+        case .working: Badge(label: session.status.title, variant: .accent, systemImage: "bolt")
+        case .idle: Badge(label: session.status.title, variant: .success, systemImage: "checkmark.circle")
+        case .ended: Badge(label: session.status.title, variant: .neutral, systemImage: "stop.circle")
         }
     }
 
