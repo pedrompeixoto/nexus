@@ -8,3 +8,6 @@ xcuserdata/
 
 # Implementer worktrees, one per Linear task
 .worktrees/
+
+# agent-device plugins and state
+.agent-device/
