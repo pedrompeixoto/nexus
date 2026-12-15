@@ -7,6 +7,8 @@ struct AgentSettings: View {
     @Bindable var preferences: AgentPreferences
 
     @State private var showsPreview: Bool
+    @Environment(\.revealSetting) private var revealSetting
+    private static let previewID = "agents.preview"
 
     init(connection: AgentConnection, agents: AgentsModel, preferences: AgentPreferences, showsPreview: Bool = false) {
         self.connection = connection
@@ -19,7 +21,11 @@ struct AgentSettings: View {
         SettingsSection(title: "Agents") {
             claudeCodeRow
             if showsPreview {
-                previewRow
+                // In a stack, because a section gives its rows IDs of its own,
+                // which would hide this one from the page.
+                VStack(spacing: 0) {
+                    previewRow.id(Self.previewID)
+                }
             }
             listenerRow
             SettingsTextRow(
@@ -37,13 +43,20 @@ struct AgentSettings: View {
         .onChange(of: connection.state) { _, state in
             if state == .connected { showsPreview = false }
         }
+        .task(id: showsPreview) {
+            guard showsPreview else { return }
+            // The preview can be taller than what's left of the window, so wait for
+            // the window to grow, then show the preview's buttons.
+            try? await Task.sleep(for: .milliseconds(100))
+            revealSetting(Self.previewID)
+        }
     }
 
     @ViewBuilder private var claudeCodeRow: some View {
         SettingsRow(title: "Claude Code") {
             VStack(alignment: .leading, spacing: 0) {
                 status
-                if let error = connection.actionError {
+                if let error = connection.actionError, connection.state != .unreadable(error) {
                     SettingsStatus(tone: .warning, systemImage: "exclamationmark.triangle", text: error)
                 }
             }

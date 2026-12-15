@@ -249,6 +249,13 @@
         "unit": "px"
       },
       "$description": "Width of the settings window."
+    },
+    "sidebar": {
+      "$value": {
+        "value": 220,
+        "unit": "px"
+      },
+      "$description": "Width an app's sidebar opens at, and its minimum."
     }
   },
   "opacity": {

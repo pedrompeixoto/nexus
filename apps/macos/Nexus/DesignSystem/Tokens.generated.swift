@@ -104,6 +104,7 @@ nonisolated enum Size {
     static let focusGap: CGFloat = 2
     static let palette: CGFloat = 560
     static let settings: CGFloat = 560
+    static let sidebar: CGFloat = 220
 }
 
 nonisolated enum Opacity {

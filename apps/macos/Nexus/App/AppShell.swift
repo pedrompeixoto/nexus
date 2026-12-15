@@ -37,6 +37,7 @@ struct AppShell: View {
                         .tag(item)
                 }
             }
+            .navigationSplitViewColumnWidth(min: Size.sidebar, ideal: Size.sidebar)
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

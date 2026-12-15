@@ -11,14 +11,11 @@ struct SettingsView: View {
     let agentPreferences: AgentPreferences
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xl) {
+        SettingsPage {
             NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher)
             DotfilesSettingsSection(settings: dotfilesSettings)
             AgentSettings(connection: agentConnection, agents: agents, preferences: agentPreferences)
         }
-        .padding(Spacing.xxl)
-        .frame(width: Size.settings)
-        .background(Color.background)
     }
 }
 

@@ -65,12 +65,24 @@ struct AgentRowView: View {
         .contextMenu { menu }
     }
 
+    /// The widest version that fits: a folder's name says more than a cut-off
+    /// path, and the start time is the first thing to go.
     private var subtitle: some View {
+        ViewThatFits(in: .horizontal) {
+            subtitle(folder: session.displayFolder, showsStart: true)
+            subtitle(folder: session.folderName, showsStart: true)
+            subtitle(folder: session.folderName, showsStart: false)
+        }
+        .foregroundStyle(Color.textSecondary)
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    private func subtitle(folder: String?, showsStart: Bool) -> some View {
         HStack(spacing: Spacing.xs) {
-            if row.showsFolder, let folder = session.displayFolder {
+            if row.showsFolder, let folder {
                 Text(verbatim: folder)
                     .textStyle(.code)
-                    .layoutPriority(1)
                     .help(session.cwd ?? folder)
                 dot
             }
@@ -80,21 +92,20 @@ struct AgentRowView: View {
                     .help(branch)
                 dot
             }
-            Text("started \(session.startedAt, format: Self.startFormat(session.startedAt))")
-                .textStyle(.caption)
-                .fixedSize()
-                .help(session.startedAt.formatted(date: .abbreviated, time: .standard))
-            dot
+            if showsStart {
+                Text("started \(session.startedAt, format: Self.startFormat(session.startedAt))")
+                    .textStyle(.caption)
+                    .fixedSize()
+                    .help(session.startedAt.formatted(date: .abbreviated, time: .standard))
+                dot
+            }
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 Text("updated \(session.updatedAt, format: .relative(presentation: .named))")
                     .textStyle(.caption)
                     .fixedSize()
             }
-            .help(session.updatedAt.formatted(date: .abbreviated, time: .standard))
+            .help("Started \(session.startedAt.formatted(date: .abbreviated, time: .standard)), updated \(session.updatedAt.formatted(date: .abbreviated, time: .standard))")
         }
-        .foregroundStyle(Color.textSecondary)
-        .lineLimit(1)
-        .truncationMode(.middle)
     }
 
     private var dot: some View {

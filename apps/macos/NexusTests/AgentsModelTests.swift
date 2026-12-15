@@ -198,6 +198,16 @@ struct AgentsModelTests {
         #expect(recorder.alerts.count == 2)
     }
 
+    @Test func keepsWhatAnAgentAskedForWhenTheNotificationFollows() {
+        let model = makeModel()
+        model.receive(event(.needsInput, activity: "Asking to use Bash: rm -rf build"))
+        model.receive(event(.needsInput, activity: "Claude needs your permission to use Bash", after: 1))
+        #expect(model.sessions["claude-code:s1"]?.activity == "Asking to use Bash: rm -rf build")
+        model.receive(event(.toolStarted, activity: "Running make", after: 2))
+        model.receive(event(.needsInput, activity: "Asking to use Bash: make", after: 3))
+        #expect(model.sessions["claude-code:s1"]?.activity == "Asking to use Bash: make")
+    }
+
     @Test func alertsGoThroughTheNotifierInTheChosenStyle() async {
         let settings = AlertSettings(store: MemoryStore())
         settings.style = .speak

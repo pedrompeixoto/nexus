@@ -250,6 +250,7 @@ these sizes with it instead of fixing them.
 | `size.focus-gap` | 2 | Gap between a component and its focus ring. |
 | `size.palette` | 560 | Width of the command palette. |
 | `size.settings` | 560 | Width of the settings window. |
+| `size.sidebar` | 220 | Width an app's sidebar opens at, and its minimum, so a label fits beside its badge and shortcut hint. |
 
 ### Opacity
 
@@ -372,7 +373,9 @@ holds a list drops its padding on the list's sides, so rows reach its edges.
 
 Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
 the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
-at the end with an ellipsis. Don't wrap them.
+at the end with an ellipsis. Don't wrap them. When a subtitle of several parts
+doesn't fit, shorten a path to its folder's name, then leave out the least
+useful part, before truncating any of them.
 
 ### Badge
 
@@ -473,12 +476,12 @@ button.
 
 | Part | Spec |
 | --- | --- |
-| Window | Width `size.settings`, `color.background`, `space.2xl` margins. Its height fits its content |
+| Window | Width `size.settings`, `color.background`, `space.2xl` margins. Its height fits its content, up to the height of the screen; then the page scrolls |
 | Sections | One per area, `space.xl` apart. A `font.style.headline` heading, then a card that holds rows, `space.sm` below it |
 | Rows | [List rows](#list-row) with dividers. The title names the setting and the subtitle explains the current value. The trailing content is the setting's native control, such as a picker, switch or button, `space.md` from the text |
 | Status | A status color with an icon and a word, such as "Allowed" or "Off". When a status needs action, the row's control is the button that fixes it |
 | Text rows | For a setting typed as text, such as a URL or a path: a [text field](#text-field) across the row, with its label above and its helper or error text below, in place of the title, subtitle and trailing control. Same padding as other rows. A field for a folder or file has a secondary "Choose…" button `space.sm` after it that opens the platform's picker |
-| Preview | A row below the setting with a [code block](#code-block) of the change, a primary button that makes it (⌘↵) and a secondary Cancel (esc) |
+| Preview | A row below the setting with a [code block](#code-block) of the change, a primary button that makes it (⌘↵) and a secondary Cancel (esc). Opening it scrolls its buttons into view |
 
 - Keep every section on one page, in one scroll, so any setting is one ⌘,
   away. Add a section for a new area; don't add tabs.
