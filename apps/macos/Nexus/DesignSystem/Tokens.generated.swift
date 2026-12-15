@@ -105,6 +105,8 @@ nonisolated enum Size {
     static let palette: CGFloat = 560
     static let settings: CGFloat = 560
     static let sidebar: CGFloat = 220
+    static let window: CGFloat = 1100
+    static let windowHeight: CGFloat = 700
 }
 
 nonisolated enum Opacity {

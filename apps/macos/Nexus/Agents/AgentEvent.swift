@@ -36,6 +36,8 @@ nonisolated struct AgentEvent: Equatable, Sendable {
     var branch: String?
     /// Nil leaves the agent's last activity in place.
     var activity: String?
+    /// Says only that the agent still waits, less than the request before it did.
+    var isReminder = false
     var name: String?
     var agentType: String?
     var timestamp: Date

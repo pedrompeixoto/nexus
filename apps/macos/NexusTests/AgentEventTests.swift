@@ -90,6 +90,7 @@ struct ClaudeCodeAdapterTests {
         let request = try #require(try event("PermissionRequest", ["tool_name": "Bash", "tool_input": ["command": "rm -rf build"]]))
         #expect(request.kind == .needsInput)
         #expect(request.activity == "Asking to use Bash: rm -rf build")
+        #expect(!request.isReminder)
     }
 
     @Test(arguments: ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"])
@@ -97,6 +98,7 @@ struct ClaudeCodeAdapterTests {
         let notification = try #require(try event("Notification", ["notification_type": type, "message": "Claude needs your permission to use Bash"]))
         #expect(notification.kind == .needsInput)
         #expect(notification.activity == "Claude needs your permission to use Bash")
+        #expect(notification.isReminder)
     }
 
     @Test func idlePromptIsIdleAndOtherNotificationsAreIgnored() throws {

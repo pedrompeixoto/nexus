@@ -19,6 +19,7 @@ struct NexusApp: App {
                 )
             }
         }
+        .defaultSize(width: Size.window, height: Size.windowHeight)
         .commands {
             SidebarCommands()
             AppCommands()

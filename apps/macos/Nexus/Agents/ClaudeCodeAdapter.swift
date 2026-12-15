@@ -29,6 +29,7 @@ nonisolated enum ClaudeCodeAdapter {
             kind: kind,
             cwd: AgentMessage.validPath(payload.cwd),
             activity: AgentMessage.line(activity),
+            isReminder: hookEvent == "Notification",
             name: AgentMessage.line(payload.sessionTitle, limit: 100),
             agentType: AgentMessage.line(payload.agentType, limit: 100),
             timestamp: timestamp

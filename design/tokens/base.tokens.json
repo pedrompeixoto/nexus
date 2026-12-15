@@ -256,6 +256,20 @@
         "unit": "px"
       },
       "$description": "Width an app's sidebar opens at, and its minimum."
+    },
+    "window": {
+      "$value": {
+        "value": 1100,
+        "unit": "px"
+      },
+      "$description": "Width an app's main window opens at the first time."
+    },
+    "window-height": {
+      "$value": {
+        "value": 700,
+        "unit": "px"
+      },
+      "$description": "Height an app's main window opens at the first time."
     }
   },
   "opacity": {

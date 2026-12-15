@@ -52,12 +52,12 @@ struct AgentsModelTests {
 
     func event(
         _ kind: AgentEvent.Kind, session: String = "s1", parent: String? = nil,
-        cwd: String? = "/Users/example/Projects/orbit", activity: String? = nil, name: String? = nil,
+        cwd: String? = "/Users/example/Projects/orbit", activity: String? = nil, isReminder: Bool = false, name: String? = nil,
         agentType: String? = nil, after seconds: TimeInterval = 0
     ) -> AgentEvent {
         AgentEvent(
             source: .claudeCode, sessionID: session, parentID: parent, kind: kind, cwd: cwd,
-            activity: activity, name: name, agentType: agentType,
+            activity: activity, isReminder: isReminder, name: name, agentType: agentType,
             timestamp: clock.now.addingTimeInterval(seconds)
         )
     }
@@ -201,10 +201,10 @@ struct AgentsModelTests {
     @Test func keepsWhatAnAgentAskedForWhenTheNotificationFollows() {
         let model = makeModel()
         model.receive(event(.needsInput, activity: "Asking to use Bash: rm -rf build"))
-        model.receive(event(.needsInput, activity: "Claude needs your permission to use Bash", after: 1))
+        model.receive(event(.needsInput, activity: "Claude needs your permission to use Bash", isReminder: true, after: 1))
         #expect(model.sessions["claude-code:s1"]?.activity == "Asking to use Bash: rm -rf build")
-        model.receive(event(.toolStarted, activity: "Running make", after: 2))
-        model.receive(event(.needsInput, activity: "Asking to use Bash: make", after: 3))
+        // A new request replaces it, even with nothing in between.
+        model.receive(event(.needsInput, activity: "Asking to use Bash: make", after: 2))
         #expect(model.sessions["claude-code:s1"]?.activity == "Asking to use Bash: make")
     }
 

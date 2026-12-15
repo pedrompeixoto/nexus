@@ -251,6 +251,8 @@ these sizes with it instead of fixing them.
 | `size.palette` | 560 | Width of the command palette. |
 | `size.settings` | 560 | Width of the settings window. |
 | `size.sidebar` | 220 | Width an app's sidebar opens at, and its minimum, so a label fits beside its badge and shortcut hint. |
+| `size.window` | 1100 | Width an app's main window opens at the first time, so rows show everything. |
+| `size.window-height` | 700 | Height an app's main window opens at the first time. |
 
 ### Opacity
 
@@ -374,7 +376,7 @@ holds a list drops its padding on the list's sides, so rows reach its edges.
 Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
 the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
 at the end with an ellipsis. Don't wrap them. When a subtitle of several parts
-doesn't fit, shorten a path to its folder's name, then leave out the least
+doesn't fit, shorten a path to its last part, then leave out the least
 useful part, before truncating any of them.
 
 ### Badge

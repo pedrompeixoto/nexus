@@ -101,10 +101,8 @@ final class AgentsModel {
         if let name = event.name { session.name = name }
         if let agentType = event.agentType { session.agentType = agentType }
         if let cwd = event.cwd { session.cwd = cwd }
-        // While an agent waits, a second event about it, such as the notification
-        // that follows a permission request, says less than the first.
-        let stillWaiting = previous == .needsMe && session.status == .needsMe && session.activity != nil
-        if let activity = event.activity, !stillWaiting { session.activity = activity }
+        let alreadySaid = event.isReminder && previous == .needsMe && session.activity != nil
+        if let activity = event.activity, !alreadySaid { session.activity = activity }
         if let branch = event.branch { session.branch = branch }
         sessions[key] = session
 
