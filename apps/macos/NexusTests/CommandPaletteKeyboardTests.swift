@@ -52,6 +52,26 @@ struct CommandPaletteKeyboardTests {
         #expect(!harness.controller.isOpen)
     }
 
+    /// Sends the key through the app, as typing does, so it passes the key
+    /// monitor before any view sees it.
+    @Test func colonThatOpensThePaletteIsNotTyped() throws {
+        let harness = try Harness()
+        let list = FocusableView()
+        harness.window.contentView?.addSubview(list)
+        harness.window.makeFirstResponder(list)
+
+        NSApp.sendEvent(harness.key(":", keyCode: 41, modifiers: .shift))
+        let model = try #require(harness.controller.model)
+        #expect(model.query.isEmpty)
+        #expect(list.typed.isEmpty)
+        harness.controller.close()
+
+        // Any other key still reaches the focused view.
+        NSApp.sendEvent(harness.key("j", keyCode: 38))
+        #expect(!harness.controller.isOpen)
+        #expect(list.typed == ["j"])
+    }
+
     @Test func controlPAndNMoveTheSelectionInTheQueryField() throws {
         let harness = try Harness()
         harness.controller.open()
@@ -189,5 +209,7 @@ private struct Harness {
 }
 
 private final class FocusableView: NSView {
+    private(set) var typed: [String] = []
     override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) { typed.append(event.characters ?? "") }
 }

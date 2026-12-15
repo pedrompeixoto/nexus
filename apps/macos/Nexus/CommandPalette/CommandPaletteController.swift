@@ -62,7 +62,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         self.window = window
         guard window != nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handleKeyDown(event) ?? event
+            guard let self else { return event }
+            // nil swallows the key, so it isn't also typed into the palette.
+            return handleKeyDown(event)
         }
     }
 
