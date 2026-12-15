@@ -64,6 +64,16 @@ run = 'python3 apps/macos/scripts/run_app.py qa "$usage_ref" --home "$usage_home
 description = "Install agent-device's macOS plugin for this project"
 run = "agent-device plugins add @agent-device/macos@0.22.4"
 
+[tasks."macos:package"]
+description = "Build the macOS app for release and zip it into apps/macos/build/release"
+usage = 'arg "<version>" help="Version to give the app, such as 0.0.1"'
+run = 'apps/macos/scripts/package_app.sh "$usage_version"'
+
+[tasks.release]
+description = "Release origin/main as a new version on GitHub"
+usage = 'arg "<version>" help="Version to release, such as 0.0.1"'
+run = 'apps/macos/scripts/release.sh "$usage_version"'
+
 [tasks."macos:open"]
 description = "Open the macOS app project in Xcode"
 dir = "apps/macos"

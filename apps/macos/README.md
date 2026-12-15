@@ -104,6 +104,8 @@ every worktree shares.
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/run_app.py` | Runs the dev and QA copies of the app |
+| `scripts/package_app.sh` | Builds the Release configuration with a version and zips it. Builds from Xcode and the other tasks say 0.0.0 |
+| `scripts/release.sh` | Tags `main` as a new version, which GitHub Actions then builds and publishes |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
 `Nexus/` and `NexusTests/` are synchronized folders: files added, moved or

@@ -1,0 +1,44 @@
+name: Release
+
+# `mise run release <version>` pushes the tag that starts this.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  release:
+    name: Publish
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main."; exit 1; }
+      - name: Show tool versions
+        run: sw_vers && xcodebuild -version
+      - name: Check the generated tokens
+        run: python3 apps/macos/scripts/generate_tokens.py --check
+      - name: Test the macOS app
+        working-directory: apps/macos
+        run: xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
+      - name: Package the macOS app
+        run: apps/macos/scripts/package_app.sh "${GITHUB_REF_NAME#v}" "$GITHUB_RUN_NUMBER"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed "s/VERSION/$version/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nexus $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
+            "apps/macos/build/release/Nexus-$version.zip" \
+            "apps/macos/build/release/Nexus-$version.zip.sha256"

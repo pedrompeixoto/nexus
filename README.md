@@ -19,6 +19,32 @@ beep, a spoken alert or silence in Settings (⌘,). Its Dotfiles view clones
 or pulls your dotfiles repo and runs its setup script with one button. See
 [`apps/macos/README.md`](apps/macos/README.md).
 
+## Install
+
+Download Nexus from [Releases](https://github.com/pedrompeixoto/nexus/releases).
+Each release explains how to install and open it. It needs macOS 27.
+
+## CI and releases
+
+GitHub Actions runs the token check and the unit tests, and packages the app,
+on every PR and every commit on `main`
+([`ci.yml`](.github/workflows/ci.yml)).
+
+To release what's on `main`:
+
+```sh
+mise run release 0.0.1
+```
+
+It tags the commit `v0.0.1`. The tag starts
+[`release.yml`](.github/workflows/release.yml), which runs the same checks,
+builds the app with that version and publishes a GitHub release with the zip,
+its checksum and notes from the merged PRs. Nothing is published if a check
+fails or the tag isn't on `main`.
+
+Releases aren't signed with an Apple Developer ID or notarized yet, so macOS
+blocks a copy downloaded with a browser until you allow it.
+
 ## Development loop
 
 The `dev-loop` skill works through Nexus tasks in Linear. It runs in the main
