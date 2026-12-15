@@ -163,7 +163,11 @@ final class AgentsModel {
             let branch = await branches.branch(in: folder)
             guard let self else { return }
             branchLookups.remove(key)
-            guard sessions[key]?.cwd == folder else { return }
+            guard sessions[key]?.cwd == folder else {
+                // The agent changed folder meanwhile, so this branch is the old folder's.
+                lookUpBranch(key, in: sessions[key]?.cwd)
+                return
+            }
             sessions[key]?.branch = branch
         }
     }

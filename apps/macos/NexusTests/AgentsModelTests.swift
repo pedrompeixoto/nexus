@@ -66,6 +66,14 @@ struct AgentsModelTests {
         model.sessions[AgentSession.key(.claudeCode, id)]?.status
     }
 
+    @Test func findsTheBranchOfAFolderEnteredDuringALookup() async {
+        let model = makeModel()
+        model.receive(event(.started, session: "s1"))
+        model.receive(event(.toolStarted, session: "s1", cwd: "/Users/example/Projects/atlas", after: 1))
+        await model.settle()
+        #expect(model.sessions["claude-code:s1"]?.branch == "main")
+    }
+
     @Test func aNewSessionAppearsWithItsFolderAndBranch() async {
         let model = makeModel()
         model.receive(event(.started, name: "Refactor the parser"))
