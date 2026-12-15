@@ -19,28 +19,29 @@ beep, a spoken alert or silence in Settings (⌘,). Its Dotfiles view clones
 or pulls your dotfiles repo and runs its setup script with one button. See
 [`apps/macos/README.md`](apps/macos/README.md).
 
-## Agents
+## Development loop
 
-The team lead agent works through Nexus tasks in Linear and assigns them to sub agents:
+The `dev-loop` skill works through Nexus tasks in Linear. It runs in the main
+thread of a Claude Code session and gives each task to a subagent:
 
-```sh
-mise run team-lead    # runs: claude --agent team-lead
+```
+/dev-loop            # check Linear every 15 minutes
+/dev-loop PER-110    # run only the issues you name
 ```
 
-It checks Linear every 15 minutes while the session is open, until you tell
-it to stop. Each time, it picks new tasks in **Todo** and checks each one has
-what it needs. If a task
-doesn't, it asks you, or labels it `Needs refinement` with a comment on
+It checks Linear while the session is open, until you tell it to stop. Each
+time, it picks new tasks in **Todo** and checks each one has what it needs. If
+a task doesn't, it asks you, or labels it `Needs refinement` with a comment on
 what's missing. It runs several tasks at once and gives each to a subagent in
 its own worktree. It reviews the work against the task's acceptance criteria.
 Once the work passes, the subagent opens one PR for the task and removes its
 worktree. It keeps its local branch.
 
-If a subagent finds a bug outside its task, the team lead drafts a Bug issue
+If a subagent finds a bug outside its task, the loop drafts a Bug issue
 and files it only after you approve it.
 
-The agent is defined in
-[`.claude/agents/team-lead.md`](.claude/agents/team-lead.md).
+The skill is defined in
+[`.claude/skills/dev-loop/SKILL.md`](.claude/skills/dev-loop/SKILL.md).
 
 ## Setup
 
