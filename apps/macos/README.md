@@ -40,7 +40,9 @@ running copy sends its own.
 `macos:qa` builds only what's committed, from its own copy of the source, so
 edits and new commits don't affect it. It prints the commit, the app and the
 source folder. Run it again to test a newer commit. Builds stay in
-`build/qa/` in the main checkout until you delete them.
+`build/qa/` in the main checkout until you delete them. To test a feature that
+writes to your home folder, add `--home <dir>`: the app uses that folder
+instead, and keeps your `gh` login. Scripts it runs still get your real `HOME`.
 
 Each copy has its own name (`Nexus Dev per-110`, `Nexus QA per-110`), bundle
 identifier, settings and build folder, so they run next to each other and your

@@ -34,14 +34,21 @@ time, it picks new tasks in **Todo** and checks each one has what it needs. If
 a task doesn't, it asks you, or labels it `Needs refinement` with a comment on
 what's missing. It runs several tasks at once and gives each to a subagent in
 its own worktree. It reviews the work against the task's acceptance criteria.
-Once the work passes, the subagent opens one PR for the task and removes its
-worktree. It keeps its local branch.
+Once the work passes, the subagent opens one PR for the task.
+
+Then a QA agent builds the PR, uses the app and checks each acceptance
+criterion. Problems go back to the subagent, which fixes them in the same PR,
+and QA tests it again. The result is added to the Linear issue, with anything QA
+couldn't test. When QA passes, the subagent removes its worktree and keeps its
+local branch. You merge the PR.
 
 If a subagent finds a bug outside its task, the loop drafts a Bug issue
 and files it only after you approve it.
 
 The skill is defined in
-[`.claude/skills/dev-loop/SKILL.md`](.claude/skills/dev-loop/SKILL.md).
+[`.claude/skills/dev-loop/SKILL.md`](.claude/skills/dev-loop/SKILL.md) and the
+QA agent in [`.claude/agents/qa.md`](.claude/agents/qa.md). To test one PR
+without the loop, ask for the QA agent, for example "run the qa agent on PR 15".
 
 ## Setup
 

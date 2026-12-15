@@ -54,8 +54,11 @@ run = 'python3 apps/macos/scripts/run_app.py dev "$usage_worktree"'
 
 [tasks."macos:qa"]
 description = "Build a commit of the macOS app and run it, unaffected by later changes"
-usage = 'arg "[ref]" default="HEAD" help="Branch or commit to test"'
-run = 'python3 apps/macos/scripts/run_app.py qa "$usage_ref"'
+usage = '''
+arg "[ref]" default="HEAD" help="Branch or commit to test"
+flag "--home <dir>" default="" help="Folder the app uses as the home folder, to protect the real one"
+'''
+run = 'python3 apps/macos/scripts/run_app.py qa "$usage_ref" --home "$usage_home"'
 
 [tasks."agent-device:setup"]
 description = "Install agent-device's macOS plugin for this project"
