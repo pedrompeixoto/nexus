@@ -2,7 +2,8 @@
 """Run copies of Nexus side by side, for development and QA.
 
     run_app.py dev [worktree]   rebuild and relaunch whenever the source changes
-    run_app.py qa [ref]         build a commit and launch it; it never reloads
+    run_app.py qa [ref] [--home DIR]
+                                build a commit and launch it; it never reloads
 
 Each copy gets its own name, bundle identifier, settings and build folder, so
 several can run and build at once. Needs only the python3 that comes with
@@ -114,8 +115,13 @@ class AppCopy:
         for pid in self.pids():
             os.kill(pid, signal.SIGKILL)
 
-    def launch(self, *arguments, background):
-        command = ["open", "-n"] + (["-g"] if background else []) + [str(self.bundle)]
+    def launch(self, *arguments, background, home=None):
+        command = ["open", "-n"] + (["-g"] if background else [])
+        if home:
+            # Foundation's override for the home folder. HOME stays as it is, so
+            # the app still finds gh's login.
+            command += ["--env", f"CFFIXED_USER_HOME={home}"]
+        command.append(str(self.bundle))
         subprocess.run(command + (["--args", *arguments] if arguments else []), check=True)
 
 
@@ -177,7 +183,7 @@ def dev(worktree):
         app.quit()
 
 
-def qa(ref):
+def qa(ref, home):
     commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
     label = slug(git("rev-parse", "--abbrev-ref", "HEAD") if ref == "HEAD" else ref)
     # In the main checkout, so the build outlives the task's worktree.
@@ -196,8 +202,11 @@ def qa(ref):
         sys.exit(1)
     app.quit()
     app.install()
-    app.launch(background=True)
-    say(f"Running {app.name}")
+    if home:
+        home = Path(home).expanduser().resolve()
+        home.mkdir(parents=True, exist_ok=True)
+    app.launch(background=True, home=home)
+    say(f"Running {app.name}" + (f" with {home} as its home folder" if home else ""))
     print(f"  commit  {commit}\n  app     {app.bundle}\n  source  {source}")
 
 
@@ -205,13 +214,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("dev").add_argument("worktree", nargs="?", default="")
-    commands.add_parser("qa").add_argument("ref", nargs="?", default="HEAD")
+    qa_parser = commands.add_parser("qa")
+    qa_parser.add_argument("ref", nargs="?", default="HEAD")
+    qa_parser.add_argument("--home", default="")
     options = parser.parse_args()
     if options.command == "dev":
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         dev(options.worktree)
     else:
-        qa(options.ref)
+        qa(options.ref, options.home)
 
 
 if __name__ == "__main__":

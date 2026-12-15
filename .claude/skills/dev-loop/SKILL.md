@@ -1,12 +1,13 @@
 ---
 name: dev-loop
-description: Run the Nexus development loop in this session. Picks ready Linear tasks, spawns one subagent per task in parallel and reviews each one until its PR is open. Use only when the user asks to start the loop or names it.
+description: Run the Nexus development loop in this session. Picks ready Linear tasks, spawns one subagent per task in parallel and reviews each one, opens its PR and has a QA agent test it. Use only when the user asks to start the loop or names it.
 argument-hint: "[issue IDs]"
 ---
 
 Run the development loop from the main thread of this session. You pick the
-tasks, spawn the subagents, review their work and talk to me (the user).
-Subagents write the code. Invoking this skill is my request to spawn them.
+tasks, spawn the subagents, review their work, have each PR tested and talk to
+me (the user). Subagents write the code and `qa` agents test it. Invoking this
+skill is my request to spawn them.
 
 Never hand the loop itself to a subagent. If you are a subagent, stop and say
 that this skill runs only in the main thread.
@@ -35,7 +36,7 @@ A pass is steps 1 to 3. In each pass, skip tasks that:
 If a pass finds nothing new, say so in one line and end the turn.
 
 Subagents run in the background and you are notified when each one finishes, so
-don't poll them. Handle reviews, PRs and clean-up as soon as a subagent reports
+don't poll them. Handle reviews, PRs, QA and clean-up as soon as a subagent reports
 back, without waiting for the next pass.
 
 When I tell you to stop, delete the job with `CronDelete` and pick up nothing
@@ -84,7 +85,9 @@ Each subagent starts without this conversation, so give it:
 - To commit its work, then report back with what it changed, the validation it
   ran with results, and a PR draft that follows the `create-pr` skill.
 - To push and open the PR with the `create-pr` skill only after you say the
-  review passed. Then it removes its worktree and keeps its local branch.
+  review passed, and to keep its worktree for fixes after QA.
+- To remove its worktree only when you say QA is done, and keep its local
+  branch.
 
 ## 4. Review
 
@@ -112,10 +115,39 @@ the review passed. It then opens the PR.
 When the subagent reports the PR URL, move the issue to **In Review** and give
 me the URL. Never merge a PR.
 
-## 6. Clean-up
+## 6. QA tests the PR
 
-Each subagent removes its own worktree after opening its PR and keeps its
-local branch. You clean up only after a subagent that failed, or a task I
+First check that the PR merges cleanly: `gh pr view <number> --json mergeable`. If
+it says `CONFLICTING`, ask the subagent that wrote the code to merge
+`origin/main` into its branch, fix the conflicts, run the tests and push.
+
+Then spawn one `qa` agent for it with the `Agent` tool. Give
+it the PR number, the issue ID, its full description, any answers from comments
+and the main checkout's absolute path. QA agents for different PRs can run at
+the same time.
+
+Skip QA only when the PR changes nothing that runs in the app, such as docs or
+skills. Tell me that you skipped it and why. If the `qa` agent type isn't
+available, this session started before it was added: ask me to restart it.
+
+When the QA agent reports back, add its report to the issue as a comment. Leave
+out screenshot paths. Then:
+
+- **Pass:** tell me the PR is ready for me to merge, and list what QA marked
+  **Pass (unit test)** or **Not tested** so I can check it.
+- **Fail:** send the problems to the subagent that wrote the code with
+  `SendMessage`. Review its fix as in step 4, then tell it to push to the same
+  PR. Then ask the **same** QA agent to test the new commit. After three failed
+  rounds, stop and ask me.
+- **Blocked:** tell me what QA needs. Don't count it as a pass.
+
+If you think QA is wrong, tell me why instead of ignoring it. Bugs it lists
+outside the PR follow "Unrelated bugs" below.
+
+## 7. Clean-up
+
+When QA passes or is skipped, tell the subagent to remove its worktree. It keeps
+its local branch. You clean up only after a subagent that failed, or a task I
 drop. If that worktree has uncommitted changes, ask me before removing it.
 
 When a subagent fails, move its issue back to **Todo**, tell me why, and don't
@@ -123,7 +155,7 @@ pick it up again in this session unless I say so.
 
 When all running tasks are finished, run `git worktree list` and check that none
 of this session's worktrees are left. Leave any others alone. Then give me a
-summary: each task, its PR URL or why it stopped.
+summary: each task, its PR URL and QA result, or why it stopped.
 
 ## Unrelated bugs
 
