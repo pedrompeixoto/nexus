@@ -16,7 +16,10 @@ which finds every screen, action and loaded pull request. It signs in to GitHub 
 `gh` CLI's login, so install `gh` and run `gh auth login` once. While it runs,
 it notifies you when someone comments on or replies to you in a PR; pick a
 beep, a spoken alert or silence in Settings (⌘,). Its Dotfiles view clones
-or pulls your dotfiles repo and runs its setup script with one button. See
+or pulls your dotfiles repo and runs its setup script with one button. Its
+Agents view (⌘3) shows what every Claude Code session and subagent on this Mac
+is doing, and alerts you when one needs you; connect Claude Code in Settings
+first. See
 [`apps/macos/README.md`](apps/macos/README.md).
 
 ## Install

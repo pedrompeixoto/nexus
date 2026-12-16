@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct AppShell: View {
-    @State private var navigation = AppNavigation()
+    @Bindable var navigation: AppNavigation
+    let agents: AgentsModel
+    let agentConnection: AgentConnection
+    let agentPreferences: AgentPreferences
     // Views' models live as long as the window, so switching away and back
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
@@ -9,25 +12,32 @@ struct AppShell: View {
     @State private var palette: PaletteRegistry
 
     init(
+        navigation: AppNavigation,
         pullRequests: PullRequestsModel = PullRequestsModel(),
         dotfiles: DotfilesModel,
-        palette: PaletteRegistry = PaletteRegistry(),
-        selection: SidebarItem = .pullRequests
+        agents: AgentsModel,
+        agentConnection: AgentConnection,
+        agentPreferences: AgentPreferences,
+        palette: PaletteRegistry = PaletteRegistry()
     ) {
+        self.navigation = navigation
+        self.agents = agents
+        self.agentConnection = agentConnection
+        self.agentPreferences = agentPreferences
         _pullRequests = State(initialValue: pullRequests)
         self.dotfiles = dotfiles
         _palette = State(initialValue: palette)
-        _navigation = State(initialValue: AppNavigation(selection: selection))
     }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $navigation.selection) {
                 ForEach(SidebarItem.allCases) { item in
-                    SidebarRow(item: item)
+                    SidebarRow(item: item, needsMe: item == .agents ? agents.needsMeCount : 0)
                         .tag(item)
                 }
             }
+            .navigationSplitViewColumnWidth(min: Size.sidebar, ideal: Size.sidebar)
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -36,6 +46,10 @@ struct AppShell: View {
         .focusedSceneValue(\.navigate, NavigateAction { navigation.selection = $0 })
         .appPaletteActions()
         .paletteSource(PullRequestPalette.itemSource(pullRequests, recents: palette.recents))
+        .paletteSource(AgentPalette.itemSource(agents, preferences: agentPreferences, recents: palette.recents) { key in
+            navigation.selection = .agents
+            agents.selection = key
+        })
         .commandPalette(palette, selection: $navigation.selection)
     }
 
@@ -45,18 +59,25 @@ struct AppShell: View {
             PullRequestsView(model: pullRequests)
         case .dotfiles:
             DotfilesView(model: dotfiles)
+        case .agents:
+            AgentsView(model: agents, connection: agentConnection, preferences: agentPreferences)
         }
     }
 }
 
 private struct SidebarRow: View {
     let item: SidebarItem
+    let needsMe: Int
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
             Label(item.title, systemImage: item.systemImage)
                 .textStyle(.body)
             Spacer(minLength: Spacing.sm)
+            if needsMe > 0 {
+                Badge(label: "\(needsMe)", variant: .warning, systemImage: "hand.raised", monospaced: true)
+                    .accessibilityLabel("\(needsMe) need you")
+            }
             if let hint = item.shortcutHint {
                 ShortcutHint(hint)
             }

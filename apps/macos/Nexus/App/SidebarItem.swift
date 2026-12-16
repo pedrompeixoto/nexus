@@ -5,6 +5,7 @@ import SwiftUI
 enum SidebarItem: String, CaseIterable, Identifiable {
     case pullRequests
     case dotfiles
+    case agents
 
     var id: Self { self }
 
@@ -12,6 +13,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .pullRequests: "Pull requests"
         case .dotfiles: "Dotfiles"
+        case .agents: "Agents"
         }
     }
 
@@ -19,6 +21,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .pullRequests: "arrow.triangle.pull"
         case .dotfiles: "terminal"
+        case .agents: "sparkles"
         }
     }
 

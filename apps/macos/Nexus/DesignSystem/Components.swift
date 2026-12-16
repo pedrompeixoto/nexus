@@ -220,6 +220,25 @@ private struct NexusButtonLabelStyle: LabelStyle {
     }
 }
 
+struct CodeBlock: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .textStyle(.code)
+            .foregroundStyle(Color.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.md)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.md)
+                    .fill(Color.background)
+                    .strokeBorder(Color.border, lineWidth: Size.border)
+            }
+    }
+}
+
 struct StateMessage<Detail: View, Actions: View>: View {
     let systemImage: String
     let title: String
