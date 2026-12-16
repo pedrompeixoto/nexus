@@ -90,10 +90,48 @@ struct Badge: View {
     }
 }
 
-extension EnvironmentValues {
-    /// Set by a list that takes focus itself. `isFocused` is then true for
-    /// every button in it, though none of them has focus.
-    @Entry var isInFocusedList = false
+extension View {
+    /// For a button inside a list that takes focus itself. There, `isFocused`
+    /// is about the list, so the button's ring follows its own focus. ↵ runs
+    /// it, if the list ignores ↵ while it doesn't have focus itself.
+    func listButton(action: @escaping () -> Void) -> some View {
+        modifier(ListButtonModifier(action: action))
+    }
+
+    /// For the content of a list that takes focus itself. The list's own
+    /// `FocusState` is also true when a button inside the list has focus; this
+    /// is true only for the list.
+    func readsListFocus(_ listHasFocus: Binding<Bool>) -> some View {
+        modifier(ListFocusReader(listHasFocus: listHasFocus))
+    }
+}
+
+private struct ListFocusReader: ViewModifier {
+    @Binding var listHasFocus: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isFocused, initial: true) { listHasFocus = isFocused }
+    }
+}
+
+private struct ListButtonModifier: ViewModifier {
+    let action: () -> Void
+    @FocusState private var hasFocus: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($hasFocus)
+            .onKeyPress(.return) {
+                action()
+                return .handled
+            }
+            .environment(\.hasOwnFocus, hasFocus)
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var hasOwnFocus: Bool?
 }
 
 struct NexusButtonStyle: ButtonStyle {
@@ -122,7 +160,7 @@ private struct NexusButton: View {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
-    @Environment(\.isInFocusedList) private var isInFocusedList
+    @Environment(\.hasOwnFocus) private var hasOwnFocus
     @State private var isHovered = false
 
     var body: some View {
@@ -136,7 +174,7 @@ private struct NexusButton: View {
             .background(background)
             .overlay(overlay)
             .contentShape(RoundedRectangle(cornerRadius: Radius.md))
-            .focusRing(isFocused && !isInFocusedList && isEnabled, radius: Radius.md)
+            .focusRing((hasOwnFocus ?? isFocused) && isEnabled, radius: Radius.md)
             .opacity(isEnabled ? 1 : Opacity.disabled)
             .onHover { isHovered = $0 }
     }

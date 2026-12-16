@@ -6,6 +6,7 @@ struct PullRequestsView: View {
 
     @Environment(\.paletteRegistry) private var palette
     @FocusState private var listFocused: Bool
+    @State private var listHasFocus = false
     @State private var keys = ListKeys()
     @State private var copiedLink = false
     @State private var scrollPosition = ScrollPosition()
@@ -116,7 +117,7 @@ struct PullRequestsView: View {
                 }
                 .padding(Spacing.xxl)
                 .coordinateSpace(.named(PullRequestSectionView.listSpace))
-                .environment(\.isInFocusedList, listFocused)
+                .readsListFocus($listHasFocus)
             }
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
@@ -138,7 +139,7 @@ struct PullRequestsView: View {
             section: section,
             state: model[section],
             selection: model.selection,
-            listFocused: listFocused,
+            listHasFocus: listHasFocus,
             onOpen: { pr in
                 model.selection = pr.id
                 listFocused = true
@@ -176,6 +177,8 @@ struct PullRequestsView: View {
 
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+        // Then a button in the list has focus, and ↵ is for that.
+        if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
         case .upArrow: .upArrow
         case .downArrow: .downArrow
@@ -230,7 +233,7 @@ private struct PullRequestSectionView: View {
     let section: PullRequestSection
     let state: PullRequestsModel.SectionState
     let selection: PullRequest.ID?
-    let listFocused: Bool
+    let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
     let onLoadPage: () -> Void
@@ -263,7 +266,7 @@ private struct PullRequestSectionView: View {
                     PullRequestRow(
                         pullRequest: pr,
                         isSelected: pr.id == selection,
-                        showsFocus: listFocused && pr.id == selection,
+                        showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },
                         copy: { onCopy(pr) }
                     )

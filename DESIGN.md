@@ -456,13 +456,15 @@ whole list can take more than a second to load.
 | --- | --- |
 | Count | A neutral [badge](#badge) in `font.style.code` after the list's heading: `25 of 216` while there's more to load, `216` once everything is loaded |
 | Page row | The last row while there's more to load: the platform's small progress indicator in place of the leading icon, and `font.style.caption` `color.text-secondary` text, such as "Loading more pull requests…" |
-| Failed page | The same row with an icon in `color.error`, what happened and a secondary "Retry" button. The loaded rows stay |
+| Failed page | The same row with an icon in `color.error`, what happened and a secondary "Retry" button for that page. The button has no shortcut hint, because ⌘R refreshes the whole list; the command palette has the same action. The loaded rows stay |
 
 - Show the first page as soon as it arrives. Lists on the same screen load
   and fail separately.
 - Load the next page when the page row comes into view, or when the selection
   gets within 5 rows of it. Moving down at the last loaded row waits for the
   page, and moves on to the next list if the page failed.
+- The list's focus ring is on the selected row. When a button in the list has
+  focus, the ring is on that button only, and ↵ runs it.
 - Rows on screen stay where they are when others load, or refresh, above
   them. At the top of the list, new rows come into view instead.
 - A refresh loads as far down as before and then replaces the rows, so the

@@ -84,7 +84,7 @@ struct GitHubErrorBanner: View {
     let retry: () -> Void
 
     var body: some View {
-        GitHubErrorSummary(error: error, retry: retry)
+        GitHubErrorSummary(error: error, retryShortcut: "⌘R", retry: retry)
             .padding(Spacing.lg)
             .background {
                 RoundedRectangle(cornerRadius: Radius.lg)
@@ -96,6 +96,8 @@ struct GitHubErrorBanner: View {
 
 private struct GitHubErrorSummary: View {
     let error: GitHubError
+    /// Only when the shortcut does the same as the button.
+    var retryShortcut: String?
     let retry: () -> Void
 
     var body: some View {
@@ -117,7 +119,7 @@ private struct GitHubErrorSummary: View {
             if presentation.showsLoginCommand {
                 CopyButton(text: GitHubErrorPresentation.loginCommand, label: "Copy gh auth login", variant: .secondary)
             }
-            RetryButton(variant: .secondary, action: retry)
+            RetryButton(shortcut: retryShortcut, variant: .secondary, action: retry)
         }
         .accessibilityElement(children: .contain)
     }
@@ -218,6 +220,7 @@ private struct CommandChip: View {
 
 private struct RetryButton: View {
     var title = "Retry"
+    var shortcut: String? = "⌘R"
     let variant: NexusButtonStyle.Variant
     let action: () -> Void
 
@@ -225,11 +228,12 @@ private struct RetryButton: View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
                 Text(title)
-                ShortcutHint("⌘R", onAccent: variant == .primary)
+                if let shortcut { ShortcutHint(shortcut, onAccent: variant == .primary) }
             }
         }
         .buttonStyle(.nexus(variant))
-        .help("\(title) (⌘R)")
+        .listButton(action: action)
+        .help(shortcut.map { "\(title) (\($0))" } ?? title)
     }
 }
 
@@ -240,17 +244,20 @@ private struct CopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            copied = true
-            Task {
-                try? await Task.sleep(for: .seconds(2))
-                copied = false
-            }
-        } label: {
+        Button(action: copy) {
             Label(copied ? "Copied" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(.nexus(variant))
+        .listButton(action: copy)
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }

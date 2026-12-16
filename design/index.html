@@ -643,7 +643,7 @@ function render() {
       ${[
         `<span class="spinner"></span><div class="text"><span class="caption secondary-text">Loading more issues…</span></div>`,
         `<span class="status error">${icon('warning')}</span><div class="text"><span>Can't reach GitHub</span><span class="caption secondary-text">Check your connection, then retry.</span></div>
-          <div class="trailing"><button class="btn secondary">Retry${kbd('⌘R')}</button></div>`,
+          <div class="trailing"><button class="btn secondary">Retry</button></div>`,
       ].map((page) => `<div class="card list-card"><div class="headline">My issues <span class="badge neutral mono">2 of 216</span></div>
         ${[['Create a lightweight design system', 'PER-99'], ['Set up the macOS app project', 'PER-98']].map(([title, id]) => `
         <div class="row has-icon">${icon('issue')}<div class="text"><span>${title}</span><span class="caption secondary-text mono">${id}</span></div></div>`).join('')}
