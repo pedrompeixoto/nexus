@@ -93,6 +93,7 @@ every worktree shares.
 | Path | What it is |
 |---|---|
 | `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target and a shared `Nexus` scheme |
+| `Nexus/AppIcon.icon` | The app icon. Edit it with Icon Composer, which comes with Xcode, and follow App icon in [`DESIGN.md`](../../DESIGN.md) |
 | `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
 | `Nexus/CommandPalette/` | The command palette (⌘K), its fuzzy search and the registry views add to |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
