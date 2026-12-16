@@ -23,6 +23,8 @@ from pathlib import Path
 
 CHECKOUT = Path(__file__).resolve().parents[3]
 APP_DIR = Path("apps/macos")
+# What goes into the app. Older worktrees may not have every folder.
+SOURCE_DIRS = ("Nexus", "NexusHook")
 POLL_SECONDS = 0.5
 
 
@@ -129,7 +131,9 @@ def snapshot(source):
     """Every file the app is built from, with its modification time and size."""
     files = {}
     app = source / APP_DIR
-    paths = [app / "Nexus.xcodeproj/project.pbxproj", *(app / "Nexus").rglob("*")]
+    paths = [app / "Nexus.xcodeproj/project.pbxproj"]
+    for folder in SOURCE_DIRS:
+        paths += (app / folder).rglob("*")  # Empty if there's no such folder.
     for path in paths:
         try:
             if path.name != ".DS_Store" and path.is_file():
@@ -150,7 +154,7 @@ def dev(worktree):
     label = "" if source == main_checkout() else slug(source.name)
     app = AppCopy("Dev", label, source, source / APP_DIR / "build/dev")
 
-    say(f"{app.name}: watching {source / APP_DIR / 'Nexus'} (Ctrl-C to stop)")
+    say(f"{app.name}: watching {' and '.join(SOURCE_DIRS)} in {source / APP_DIR} (Ctrl-C to stop)")
     built = None
     launched = False
     try:
