@@ -11,6 +11,9 @@ nonisolated struct PullRequest: Identifiable, Hashable, Sendable {
     let review: ReviewStatus
     let checks: CheckStatus
     let updatedAt: Date
+
+    /// Without its owner.
+    var repositoryName: String { repository.split(separator: "/").last.map(String.init) ?? repository }
 }
 
 nonisolated enum ReviewStatus: Hashable, Sendable {

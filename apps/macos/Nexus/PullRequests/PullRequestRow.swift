@@ -45,26 +45,38 @@ struct PullRequestRow: View {
         .help(pullRequest.url.absoluteString)
     }
 
+    /// The widest version that fits: the repository's owner goes first, then the author.
     private var subtitle: some View {
+        ViewThatFits(in: .horizontal) {
+            subtitle(repository: pullRequest.repository, showsAuthor: true)
+            subtitle(repository: pullRequest.repositoryName, showsAuthor: true)
+            subtitle(repository: pullRequest.repositoryName, showsAuthor: false)
+        }
+        .foregroundStyle(Color.textSecondary)
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    private func subtitle(repository: String, showsAuthor: Bool) -> some View {
         HStack(spacing: Spacing.xs) {
-            Text(verbatim: "\(pullRequest.repository)#\(pullRequest.number)")
+            Text(verbatim: "\(repository)#\(pullRequest.number)")
                 .textStyle(.code)
             Text(verbatim: "·")
                 .textStyle(.caption)
                 .accessibilityHidden(true)
-            Text(pullRequest.author)
-                .textStyle(.caption)
-            Text(verbatim: "·")
-                .textStyle(.caption)
-                .accessibilityHidden(true)
+            if showsAuthor {
+                Text(pullRequest.author)
+                    .textStyle(.caption)
+                Text(verbatim: "·")
+                    .textStyle(.caption)
+                    .accessibilityHidden(true)
+            }
             TimelineView(.everyMinute) { _ in
                 Text("updated \(pullRequest.updatedAt, format: .relative(presentation: .named))")
                     .textStyle(.caption)
             }
             .help(pullRequest.updatedAt.formatted(date: .abbreviated, time: .shortened))
         }
-        .foregroundStyle(Color.textSecondary)
-        .lineLimit(1)
     }
 
     private var accessibilityLabel: String {

@@ -10,9 +10,16 @@ struct NexusApp: App {
                 // Unit tests run inside the app; don't load anything from GitHub.
                 EmptyView()
             } else {
-                AppShell(dotfiles: appDelegate.dotfiles)
+                AppShell(
+                    navigation: appDelegate.navigation,
+                    dotfiles: appDelegate.dotfiles,
+                    agents: appDelegate.agents,
+                    agentConnection: appDelegate.agentConnection,
+                    agentPreferences: appDelegate.agentPreferences
+                )
             }
         }
+        .defaultSize(width: Size.window, height: Size.windowHeight)
         .commands {
             SidebarCommands()
             AppCommands()
@@ -23,7 +30,10 @@ struct NexusApp: App {
                 alertSettings: appDelegate.alertSettings,
                 notifier: appDelegate.notifier,
                 commentWatcher: appDelegate.commentWatcher,
-                dotfilesSettings: appDelegate.dotfilesSettings
+                dotfilesSettings: appDelegate.dotfilesSettings,
+                agentConnection: appDelegate.agentConnection,
+                agents: appDelegate.agents,
+                agentPreferences: appDelegate.agentPreferences
             )
         }
     }

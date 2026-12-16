@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.3.0"
+      "version": "2.4.0"
     }
   },
   "font": {
@@ -249,6 +249,27 @@
         "unit": "px"
       },
       "$description": "Width of the settings window."
+    },
+    "sidebar": {
+      "$value": {
+        "value": 220,
+        "unit": "px"
+      },
+      "$description": "Width an app's sidebar opens at, and its minimum."
+    },
+    "window": {
+      "$value": {
+        "value": 1100,
+        "unit": "px"
+      },
+      "$description": "Width an app's main window opens at the first time."
+    },
+    "window-height": {
+      "$value": {
+        "value": 700,
+        "unit": "px"
+      },
+      "$description": "Height an app's main window opens at the first time."
     }
   },
   "opacity": {
