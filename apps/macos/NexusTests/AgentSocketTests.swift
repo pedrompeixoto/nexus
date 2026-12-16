@@ -125,9 +125,12 @@ struct HookHelperTests {
         process.standardInput = stdin
         process.standardOutput = output
         process.standardError = output
+        // The helper can exit without reading its input. Writing to it then must
+        // fail, not stop the test run with SIGPIPE.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         let start = ContinuousClock.now
         try process.run()
-        stdin.fileHandleForWriting.write(input)
+        try? stdin.fileHandleForWriting.write(contentsOf: input)
         try stdin.fileHandleForWriting.close()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
@@ -144,6 +147,9 @@ struct HookHelperTests {
     @Test func exitsAtOnceWithNoOutputWhenNexusIsNotListening() throws {
         let helper = try installedHelper()
         defer { try? FileManager.default.removeItem(at: helper.deletingLastPathComponent()) }
+        // macOS checks a new executable the first time it runs, which can take
+        // longer than the limit below.
+        _ = try run(helper, input: claudePayload("PreToolUse"))
         let result = try run(helper, input: claudePayload("PreToolUse"))
         #expect(result.exitCode == 0)
         #expect(result.output.isEmpty)
