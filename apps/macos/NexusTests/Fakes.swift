@@ -111,6 +111,14 @@ final class FakeLoader: PullRequestLoading {
     func hold(_ section: PullRequestSection) { state.withLock { _ = $0.held.insert(section) } }
     func release(_ section: PullRequestSection) { state.withLock { _ = $0.held.remove(section) } }
 
+    /// Fails the requests that are held, and the ones after them.
+    func failHeld(_ section: PullRequestSection, with error: any Error) {
+        state.withLock {
+            $0.failures[section] = error
+            $0.held.remove(section)
+        }
+    }
+
     func token() async throws -> String {
         if let error = state.withLock({ $0.tokenFailure }) { throw error }
         return "test-token"
@@ -123,7 +131,9 @@ final class FakeLoader: PullRequestLoading {
             let failure = state.failures[section]
             return (failure.map { .failure($0) } ?? Result.success(state.pullRequests[section] ?? []), state.partialErrors)
         }
+        let wasHeld = state.withLock { $0.held.contains(section) }
         while state.withLock({ $0.held.contains(section) }) { try await Task.sleep(for: .milliseconds(1)) }
+        if wasHeld, let error = state.withLock({ $0.failures[section] }) { throw error }
 
         let matches = PullRequestList.sortedByUpdate(try result.get())
             .filter { $0.updatedAt <= start.updatedBy ?? .distantFuture }
@@ -199,7 +209,7 @@ func makePullRequest(
 
 /// `count` pull requests, the first one updated last.
 func makePullRequests(_ prefix: String, _ count: Int, newest: TimeInterval = 10000) -> [PullRequest] {
-    (0 ..< count).map { makePullRequest("\(prefix)\($0)", updated: newest - TimeInterval($0)) }
+    (0 ..< count).map { makePullRequest("\(prefix)\($0)", updated: newest - TimeInterval($0), title: "\(prefix)\($0)") }
 }
 
 func searchPage(nodes: [String], count: Int? = nil, hasNextPage: Bool = false, endCursor: String? = nil) -> String {

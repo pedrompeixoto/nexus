@@ -53,7 +53,7 @@ struct ListButtonTests {
     @Test func theRingAndReturnFollowTheButtonsOwnFocus() async throws {
         let probe = Probe()
         let window = NSWindow(
-            contentRect: CGRect(x: -30000, y: -30000, width: 300, height: 200),
+            contentRect: CGRect(x: -30000, y: -30000, width: 160, height: 80),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
@@ -64,34 +64,36 @@ struct ListButtonTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        try await settle(host)
-        #expect(probe.listHasFocus)
+        try await wait(for: host) { probe.listHasFocus }
         #expect(try accentPixels(in: host) == 0)
         pressReturn(in: window)
         #expect(probe.presses == 0)
         #expect(probe.listKeys == 1)
 
         probe.focusButton = true
-        try await settle(host)
+        try await wait(for: host) { !probe.listHasFocus }
         // Why the ring can't depend on the list's FocusState.
         #expect(probe.listFocusState)
-        #expect(!probe.listHasFocus)
         #expect(try accentPixels(in: host) > 100)
         pressReturn(in: window)
         #expect(probe.presses == 1)
         #expect(probe.listKeys == 1)
 
         probe.focusButton = false
-        try await settle(host)
-        #expect(probe.listHasFocus)
+        try await wait(for: host) { probe.listHasFocus }
         #expect(try accentPixels(in: host) == 0)
     }
 
-    private func settle(_ view: NSView) async throws {
-        for _ in 0 ..< 20 {
+    /// Fails after a time no machine should need, so a slow one only waits longer.
+    private func wait(for view: NSView, until condition: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(60)
+        while !condition() {
+            try #require(ContinuousClock.now < end)
             view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(10))
         }
+        // Draw what follows from the change.
+        view.layoutSubtreeIfNeeded()
     }
 
     private func pressReturn(in window: NSWindow) {
@@ -110,14 +112,29 @@ struct ListButtonTests {
     }
 
     /// The accent is the only purple in the view, and only the ring uses it.
+    /// Reads the bytes of a 1x bitmap: `colorAt` on every pixel takes seconds
+    /// on a slow machine, and keeps the main actor from other tests meanwhile.
     private func accentPixels(in view: NSView) throws -> Int {
-        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(view.bounds.width),
+            pixelsHigh: Int(view.bounds.height),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 32
+        ))
         view.cacheDisplay(in: view.bounds, to: image)
+        let bytes = UnsafeBufferPointer(start: try #require(image.bitmapData), count: image.bytesPerRow * image.pixelsHigh)
         var count = 0
-        for x in 0 ..< image.pixelsWide {
-            for y in 0 ..< image.pixelsHigh {
-                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.5 else { continue }
-                if color.blueComponent - color.greenComponent > 0.25 { count += 1 }
+        for y in 0 ..< image.pixelsHigh {
+            for x in 0 ..< image.pixelsWide {
+                let red = y * image.bytesPerRow + x * 4
+                let (green, blue, alpha) = (Int(bytes[red + 1]), Int(bytes[red + 2]), bytes[red + 3])
+                if alpha > 127, blue - green > 64 { count += 1 }
             }
         }
         return count

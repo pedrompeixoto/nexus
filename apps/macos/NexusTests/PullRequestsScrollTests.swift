@@ -4,100 +4,185 @@ import Testing
 @testable import Nexus
 
 /// Shows the view in a window off screen, to check what only the scroll view
-/// decides: when pages load, and what stays in place.
+/// decides: when pages load, and what stays in place. A page has 12 rows, just
+/// enough to fill the view, because laying out more keeps the main actor from
+/// the tests that run alongside.
 @MainActor
 @Suite(.serialized)
 struct PullRequestsScrollTests {
     @Test func aPageLoadsWhenItsRowComesIntoView() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 60))
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
-        try await harness.settle()
+        try await harness.waitForNothingMore()
         #expect(loader.requestCount(.involved) == 1)
 
-        try await harness.scrollToEnd()
-        #expect(harness.model[.involved].rows.count == 49)
+        harness.scrollToEnd()
+        try await harness.wait { harness.rowCount == 23 }
+        try await harness.waitForNothingMore()
         #expect(loader.requestCount(.involved) == 2)
 
-        try await harness.scrollToEnd()
-        #expect(harness.model[.involved].rows.count == 60)
+        harness.scrollToEnd()
+        try await harness.wait { harness.rowCount == 30 }
         #expect(loader.requestCount(.involved) == 3)
     }
 
     @Test func shortPagesKeepLoadingUntilTheyFillTheView() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 60), pageSize: 3)
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 3)
         let harness = try await Harness(loader)
-        try await harness.settle(for: .seconds(1))
-        let rows = harness.model[.involved].rows.count
-        #expect(rows > 8 && rows < 20)
+        try await harness.wait { harness.contentHeight > harness.viewportHeight + Spacing.xxl }
+        try await harness.waitForNothingMore()
+        #expect(harness.rowCount < 20)
     }
 
     @Test func aFailedPageWaitsForARetry() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 60))
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
         loader.fail(.involved, with: GitHubError.unavailable(status: 502))
-        try await harness.scrollToEnd()
-        try await harness.settle()
-        #expect(harness.model[.involved].pageError != nil)
-        #expect(harness.model[.involved].rows.count == 25)
+        harness.scrollToEnd()
+        try await harness.wait { harness.model[.involved].pageError != nil }
+        try await harness.waitForNothingMore()
+        #expect(harness.rowCount == 12)
         #expect(loader.requestCount(.involved) == 2)
     }
 
-    @Test func refreshKeepsTheRowsInPlace() async throws {
-        let all = makePullRequests("i", 60)
-        let loader = FakeLoader(involved: all)
+    @Test func aPageRowThatFailsInFullViewStaysInFullView() async throws {
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
-        try await harness.scroll(to: 500)
-        let height = harness.contentHeight
+        loader.hold(.involved)
+        for _ in 0 ..< 11 { harness.press("j", keyCode: 38) }
+        try await harness.wait { harness.model[.involved].isLoadingPage && harness.distanceToEnd < 2 * Spacing.xxl }
+        try await harness.waitForNothingMore()
+        let offset = harness.offset
+
+        loader.failHeld(.involved, with: GitHubError.unavailable(status: 502))
+        try await harness.wait { harness.offset != offset }
+        try await harness.waitForNothingMore()
+        let bottom = harness.offset + harness.viewportHeight
+        // At the end, the list knows its height.
+        harness.scrollToEnd()
+        try await harness.waitForNothingMore()
+        #expect(bottom >= harness.contentHeight - Spacing.xxl - 1)
+    }
+
+    @Test func aPageRowThatFailsOutOfViewScrollsNothing() async throws {
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
+        let harness = try await Harness(loader)
+        loader.hold(.involved)
+        harness.scrollToEnd()
+        try await harness.wait { harness.model[.involved].isLoadingPage }
+        harness.scroll(to: 10)
+        try await harness.waitForNothingMore()
+        #expect(harness.offset == 10)
+
+        loader.failHeld(.involved, with: GitHubError.unavailable(status: 502))
+        try await harness.wait { harness.model[.involved].pageError != nil }
+        try await harness.waitForNothingMore()
+        #expect(harness.offset == 10)
+    }
+
+    /// The rows move further than the list lays out beyond the view.
+    @Test func refreshKeepsTheRowsInPlaceBelowManyNewOnes() async throws {
+        let all = makePullRequests("i", 60)
+        let loader = FakeLoader(involved: all, pageSize: 60)
+        let harness = try await Harness(loader)
+        harness.scroll(to: 1000)
+        try await harness.waitForNothingMore()
+        let picture = try harness.picture()
+
+        loader.set(.involved, makePullRequests("new", 40, newest: 20000) + all)
+        await harness.model.refresh()
+        try await harness.wait { harness.offset != 1000 }
+        try await harness.waitForNothingMore()
+        #expect(try harness.picture() == picture)
+    }
+
+    /// The page's row goes too, so the rows below don't move by whole rows.
+    @Test func theLastPageOfTheSectionAboveKeepsTheRowsInPlace() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 15), involved: makePullRequests("i", 12), pageSize: 12)
+        let harness = try await Harness(loader)
+        loader.hold(.mine)
+        harness.scroll(to: 400)
+        try await harness.wait { harness.model[.mine].isLoadingPage }
+        harness.scroll(to: 860)
+        try await harness.waitForNothingMore()
+        let picture = try harness.picture()
+
+        loader.release(.mine)
+        try await harness.wait { harness.model[.mine].rows.count == 15 && harness.offset != 860 }
+        try await harness.waitForNothingMore()
+        #expect(try harness.picture() == picture)
+    }
+
+    @Test func theKeyboardReachesBothEndsOfALongList() async throws {
+        let loader = FakeLoader(involved: makePullRequests("i", 150), pageSize: 150)
+        let harness = try await Harness(loader)
+        harness.press("G", keyCode: 5)
+        #expect(harness.model.selection == "i149")
+        try await harness.wait { harness.distanceToEnd < 2 * Spacing.xxl }
+        for _ in 0 ..< 2 { harness.press("g", keyCode: 5) }
+        #expect(harness.model.selection == "i0")
+        // Mine's header and empty text are above the first row.
+        try await harness.wait { harness.offset < 150 }
+    }
+
+    @Test func refreshKeepsTheRowsInPlace() async throws {
+        let all = makePullRequests("i", 30)
+        let loader = FakeLoader(involved: all, pageSize: 12)
+        let harness = try await Harness(loader)
+        harness.scroll(to: 200)
+        try await harness.waitForNothingMore()
+        let picture = try harness.picture()
 
         // Three come in above the rows on screen, and the selected one closes.
         loader.set(.involved, makePullRequests("new", 3, newest: 20000) + all.dropFirst())
         await harness.model.refresh()
-        try await harness.settle()
-
-        #expect(harness.model[.involved].rows.count == 49)
-        let row = (harness.contentHeight - height) / CGFloat(49 - 25)
-        #expect(abs(harness.offset - (500 + 2 * row)) < 1)
+        #expect(harness.rowCount == 23)
+        try await harness.wait { harness.offset != 200 }
+        try await harness.waitForNothingMore()
+        #expect(try harness.picture() == picture)
     }
 
     @Test func refreshAtTheTopShowsTheNewRows() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 20))
+        let loader = FakeLoader(involved: makePullRequests("i", 12), pageSize: 12)
         let harness = try await Harness(loader)
-        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + makePullRequests("i", 20))
+        let height = harness.contentHeight
+        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + makePullRequests("i", 12))
         await harness.model.refresh()
-        try await harness.settle()
+        try await harness.wait { harness.contentHeight > height }
+        try await harness.waitForNothingMore()
         #expect(harness.offset == 0)
         #expect(harness.model.selection == "i0")
     }
 
     @Test func movingDownWithTheKeyboardLoadsThePageAndShowsItsProgress() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 60))
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
         loader.hold(.involved)
-        for _ in 0 ..< 30 { harness.press("j", keyCode: 38) }
-        try await harness.settle()
-        #expect(harness.model.selection == "i24")
-        #expect(harness.model[.involved].isLoadingPage)
+        for _ in 0 ..< 15 { harness.press("j", keyCode: 38) }
+        #expect(harness.model.selection == "i11")
+        try await harness.wait { harness.model[.involved].isLoadingPage }
         // The page's row is below the last pull request, so showing it
         // scrolls to within the list's margins of the end.
-        #expect(harness.contentHeight - harness.offset - harness.viewportHeight < 2 * Spacing.xxl)
+        try await harness.wait { harness.distanceToEnd < 2 * Spacing.xxl }
 
         loader.release(.involved)
-        try await harness.settle()
+        try await harness.wait { harness.rowCount == 23 }
         harness.press("j", keyCode: 38)
-        #expect(harness.model.selection == "i25")
+        #expect(harness.model.selection == "i12")
     }
 }
 
 @MainActor
 private final class Harness {
     let model: PullRequestsModel
+    private let loader: FakeLoader
     private let window: NSWindow
-    private let scrollView: NSScrollView
 
     init(_ loader: FakeLoader) async throws {
+        self.loader = loader
         model = PullRequestsModel(loader: loader)
         await model.refresh()
-        let window = NSWindow(
+        window = NSWindow(
             contentRect: CGRect(x: -30000, y: -30000, width: 800, height: 600),
             styleMask: [.titled],
             backing: .buffered,
@@ -106,29 +191,58 @@ private final class Harness {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: PullRequestsView(model: model))
         window.makeKeyAndOrderFront(nil)
-        self.window = window
-        try await Self.settle(window)
-        scrollView = try #require(Self.scrollView(in: window.contentView))
+        try await wait { self.contentHeight > 0 }
     }
 
     isolated deinit { window.close() }
 
-    var offset: CGFloat { scrollView.contentView.bounds.minY }
-    var viewportHeight: CGFloat { scrollView.contentView.bounds.height }
-    var contentHeight: CGFloat { scrollView.documentView?.frame.height ?? 0 }
+    var rowCount: Int { model[.involved].rows.count }
+    var offset: CGFloat { scrollView?.contentView.bounds.minY ?? 0 }
+    var viewportHeight: CGFloat { scrollView?.contentView.bounds.height ?? 0 }
+    var contentHeight: CGFloat { scrollView?.documentView?.frame.height ?? 0 }
 
-    func settle(for duration: Duration = .milliseconds(400)) async throws {
-        try await Self.settle(window, for: duration)
+    var distanceToEnd: CGFloat { contentHeight - offset - viewportHeight }
+
+    /// Fails after a time no machine should need, so a slow one only waits longer.
+    func wait(until condition: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(60)
+        while !condition() {
+            try #require(ContinuousClock.now < end)
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
-    func scroll(to offset: CGFloat) async throws {
+    /// What's on screen in the list, without its scroll bar.
+    func picture() throws -> Data {
+        let view = try #require(scrollView?.contentView)
+        var visible = view.bounds
+        visible.size.width -= Spacing.xxl
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: visible))
+        view.cacheDisplay(in: visible, to: image)
+        return Data(bytes: try #require(image.bitmapData), count: image.bytesPerRow * image.pixelsHigh)
+    }
+
+    /// Waits until no page has been asked for, and nothing has moved, in 10 checks in a row.
+    func waitForNothingMore() async throws {
+        var last = (requests: -1, height: CGFloat(0), offset: CGFloat(0))
+        var quietChecks = 0
+        try await wait {
+            let now = (requests: loader.requests.count, height: contentHeight, offset: offset)
+            quietChecks = now == last ? quietChecks + 1 : 0
+            last = now
+            return quietChecks == 10
+        }
+    }
+
+    func scroll(to offset: CGFloat) {
+        guard let scrollView else { return }
         scrollView.contentView.scroll(to: CGPoint(x: 0, y: offset))
         scrollView.reflectScrolledClipView(scrollView.contentView)
-        try await settle()
     }
 
-    func scrollToEnd() async throws {
-        try await scroll(to: contentHeight - viewportHeight)
+    func scrollToEnd() {
+        scroll(to: contentHeight - viewportHeight)
     }
 
     func press(_ characters: String, keyCode: UInt16) {
@@ -146,13 +260,7 @@ private final class Harness {
         )!)
     }
 
-    private static func settle(_ window: NSWindow, for duration: Duration = .milliseconds(400)) async throws {
-        let end = ContinuousClock.now + duration
-        while ContinuousClock.now < end {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
+    private var scrollView: NSScrollView? { Self.scrollView(in: window.contentView) }
 
     private static func scrollView(in view: NSView?) -> NSScrollView? {
         guard let view else { return nil }
