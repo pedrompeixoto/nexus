@@ -205,6 +205,7 @@ struct GitHubClientTests {
         #expect(GitHubError.notLoggedIn.isNotConnected)
         #expect(!GitHubError.ghTimedOut.isNotConnected)
         #expect(!GitHubError.network("x").isNotConnected)
+        #expect(!GitHubError.unavailable(status: 502).isNotConnected)
         #expect(!GitHubError.api("x").isNotConnected)
     }
 }

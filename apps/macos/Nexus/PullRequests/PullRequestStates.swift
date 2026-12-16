@@ -37,6 +37,12 @@ struct GitHubErrorPresentation {
             message = "Check your connection, then retry. \(detail)"
             showsLoginCommand = false
             showsInstall = false
+        case let .unavailable(status):
+            systemImage = "exclamationmark.triangle"
+            title = "GitHub didn't answer in time"
+            message = "GitHub returned HTTP \(status). It may be busy or having problems. Wait a moment, then retry."
+            showsLoginCommand = false
+            showsInstall = false
         case let .api(detail):
             systemImage = "exclamationmark.triangle"
             title = "GitHub returned an error"
