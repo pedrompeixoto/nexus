@@ -58,6 +58,8 @@ nonisolated struct GitHubClient: Sendable {
             break
         case 401:
             throw GitHubError.notLoggedIn
+        case 502 ... 504:
+            throw GitHubError.unavailable(status: response.statusCode)
         default:
             let message = (try? JSONDecoder().decode(RESTError.self, from: data))?.message
             throw GitHubError.api("GitHub returned HTTP \(response.statusCode)" + (message.map { ": \($0)" } ?? "."))
@@ -139,6 +141,8 @@ nonisolated extension GitHubClient {
             return RESTResponse(body: data, validators: received, pollInterval: pollInterval)
         case 401:
             throw GitHubError.notLoggedIn
+        case 502 ... 504:
+            throw GitHubError.unavailable(status: response.statusCode)
         default:
             let message = (try? JSONDecoder().decode(RESTError.self, from: data))?.message
             throw GitHubError.api("GitHub returned HTTP \(response.statusCode)" + (message.map { ": \($0)" } ?? "."))

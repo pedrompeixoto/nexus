@@ -123,6 +123,15 @@ func searchVariables(of request: URLRequest) -> (query: String, after: String?) 
     return (body.variables.query, body.variables.after)
 }
 
+func pageSize(of request: URLRequest) -> Int {
+    struct Body: Decodable {
+        struct Variables: Decodable { let first: Int }
+
+        let variables: Variables
+    }
+    return try! JSONDecoder().decode(Body.self, from: request.httpBody!).variables.first
+}
+
 func makePullRequest(
     _ id: String,
     updated: TimeInterval,

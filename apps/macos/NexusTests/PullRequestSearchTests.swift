@@ -106,6 +106,41 @@ struct GitHubPullRequestSearchTests {
         #expect(transport.recordedRequests.map { searchVariables(of: $0).after } == [nil, "CURSOR"])
     }
 
+    @Test func asksForSmallerPagesWhenGitHubTimesOut() async throws {
+        let transport = FakeTransport { request in
+            if pageSize(of: request) > 12 { return (Data("<html>502 Bad Gateway</html>".utf8), 502) }
+            let page = searchVariables(of: request).after == nil
+                ? searchPage(nodes: [prNode(id: "p1")], hasNextPage: true, endCursor: "CURSOR")
+                : searchPage(nodes: [prNode(id: "p2")])
+            return (Data(page.utf8), 200)
+        }
+        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
+
+        let results = try await search.search("is:pr", token: "t")
+
+        #expect(results.pullRequests.map(\.id) == ["p1", "p2"])
+        #expect(transport.recordedRequests.map(pageSize) == [25, 12, 12])
+        #expect(transport.recordedRequests.map { searchVariables(of: $0).after } == [nil, nil, "CURSOR"])
+    }
+
+    @Test(arguments: [502, 503, 504])
+    func givesUpWhenTheSmallestPageFails(status: Int) async {
+        let transport = FakeTransport(status: status, json: "<html></html>")
+        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
+
+        await #expect(throws: GitHubError.unavailable(status: status)) { try await search.search("is:pr", token: "t") }
+        #expect(transport.recordedRequests.map(pageSize) == [25, 12, 6, 5])
+    }
+
+    @Test func stopsAtGitHubsResultLimit() async throws {
+        let transport = FakeTransport(json: searchPage(nodes: [], hasNextPage: true, endCursor: "CURSOR"))
+        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
+
+        _ = try await search.search("is:pr", token: "t")
+
+        #expect(transport.recordedRequests.count == 40)
+    }
+
     @Test func keepsPartialErrorsFromEverySearchWithoutDuplicates() async throws {
         let transport = FakeTransport { request in
             let (query, _) = searchVariables(of: request)
