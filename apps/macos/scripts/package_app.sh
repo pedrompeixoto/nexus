@@ -24,11 +24,20 @@ if [ "$built" != "$version" ]; then
     exit 1
 fi
 codesign --verify --deep --strict "$app"
-# Xcode adds this for debugging. It lets other programs attach to the app.
-if codesign -d --entitlements - "$app" 2>/dev/null | grep -q get-task-allow; then
-    echo "The app can still be debugged (get-task-allow)." >&2
-    exit 1
-fi
+# Xcode adds get-task-allow for debugging. It lets other programs attach.
+for code in "$app" "$app/Contents/Helpers/nexus-hook"; do
+    name=$(basename "$code")
+    if ! entitlements=$(codesign -d --entitlements - "$code"); then
+        echo "Can't read the entitlements of $name, so can't tell if it can be debugged." >&2
+        exit 1
+    fi
+    case "$entitlements" in
+        *get-task-allow*)
+            echo "$name can still be debugged (get-task-allow)." >&2
+            exit 1
+            ;;
+    esac
+done
 
 rm -rf build/release
 mkdir -p build/release
