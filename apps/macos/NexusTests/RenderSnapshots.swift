@@ -28,7 +28,7 @@ struct RenderSnapshots {
             for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
                 let model = try await state.model()
                 let shell = AppShell(
-                    pullRequests: PullRequestsModel(loader: FakeLoader([])),
+                    pullRequests: PullRequestsModel(loader: FakeLoader()),
                     dotfiles: model,
                     selection: .dotfiles
                 )
@@ -119,7 +119,7 @@ extension RenderSnapshots {
         ]
         for (name, apply) in states {
             for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                let pullRequests = PullRequestsModel(loader: FakeLoader([.success(Fixtures.load)]))
+                let pullRequests = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved))
                 await pullRequests.refresh()
                 pullRequests.selection = Fixtures.selectedID
                 let recents = RecentItems(store: MemoryStore())
@@ -150,7 +150,7 @@ extension RenderSnapshots {
             let dotfiles = try await DotfilesRenderState(name: "success").model()
             let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
             let shell = AppShell(
-                pullRequests: PullRequestsModel(loader: FakeLoader([])),
+                pullRequests: PullRequestsModel(loader: FakeLoader()),
                 dotfiles: dotfiles,
                 palette: registry,
                 selection: .dotfiles
@@ -186,29 +186,73 @@ enum RenderOutput {
 
 extension RenderSnapshots {
     private func renderAll(to folder: URL) async throws {
-        let states: [(String, [Result<PullRequestLoad, GitHubError>], String?)] = [
-            ("loaded", [.success(Fixtures.load)], Fixtures.selectedID),
-            ("empty", [.success(PullRequestLoad(sections: PullRequestSections(mine: [], involved: [], reviewRequested: [])))], nil),
-            ("gh-missing", [.failure(.ghNotInstalled)], nil),
-            ("logged-out", [.failure(.notLoggedIn)], nil),
-            ("gh-timed-out", [.failure(.ghTimedOut)], nil),
-            ("network-error", [.failure(.network("The Internet connection appears to be offline."))], nil),
-            ("api-error", [.failure(.unavailable(status: 502))], nil),
-            ("refresh-failed", [.success(Fixtures.load), .failure(.network("The request timed out."))], Fixtures.selectedID),
-            ("partial-results", [.success(PullRequestLoad(sections: Fixtures.sections, partialErrors: [
-                "Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.",
-            ]))], Fixtures.selectedID),
+        let offline = GitHubError.network("The Internet connection appears to be offline.")
+        let states: [(String, (PullRequestsModel, FakeLoader) async -> Void)] = [
+            ("loaded", { model, _ in await model.refresh() }),
+            ("empty", { model, loader in
+                loader.set(.mine, [])
+                loader.set(.involved, [])
+                await model.refresh()
+            }),
+            ("gh-missing", { await Self.failToken(.ghNotInstalled, $0, $1) }),
+            ("logged-out", { await Self.failToken(.notLoggedIn, $0, $1) }),
+            ("gh-timed-out", { await Self.failToken(.ghTimedOut, $0, $1) }),
+            ("network-error", { await Self.failToken(offline, $0, $1) }),
+            ("api-error", { await Self.failToken(.unavailable(status: 502), $0, $1) }),
+            ("refresh-failed", { model, loader in
+                await model.refresh()
+                await Self.failToken(.network("The request timed out."), model, loader)
+            }),
+            ("partial-results", { model, loader in
+                loader.setPartialErrors([
+                    "Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.",
+                ])
+                await model.refresh()
+            }),
+            ("involved-loading", { model, loader in
+                loader.hold(.involved)
+                Task { await model.refresh() }
+                while model[.mine].list == nil { await Task.yield() }
+            }),
+            ("involved-failed", { model, loader in
+                loader.fail(.involved, with: GitHubError.unavailable(status: 502))
+                await model.refresh()
+            }),
+            ("page-loading", { model, loader in
+                loader.set(.involved, Fixtures.manyInvolved)
+                await model.refresh()
+                loader.hold(.involved)
+            }),
+            ("page-failed", { model, loader in
+                loader.set(.involved, Fixtures.manyInvolved)
+                await model.refresh()
+                loader.fail(.involved, with: offline)
+                await model.loadPage(of: .involved)
+            }),
+            ("page-failed-logged-out", { model, loader in
+                loader.set(.involved, Fixtures.manyInvolved)
+                await model.refresh()
+                loader.fail(.involved, with: GitHubError.notLoggedIn)
+                await model.loadPage(of: .involved)
+            }),
         ]
 
-        for (name, results, selection) in states {
+        for (name, load) in states {
             for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                let model = PullRequestsModel(loader: FakeLoader(results))
-                for _ in results { await model.refresh() }
-                if let selection { model.selection = selection }
+                let loader = FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, pageSize: 5)
+                let model = PullRequestsModel(loader: loader)
+                await load(model, loader)
+                if model.hasLoaded, !model.isEmpty { model.selection = Fixtures.selectedID }
                 let png = try await render(AppShell(pullRequests: model, dotfiles: Self.unconfiguredDotfiles()), appearance: appearance)
+                loader.release(.involved)
                 try png.write(to: folder.appendingPathComponent("\(name)-\(mode).png"))
             }
         }
+    }
+
+    private static func failToken(_ error: GitHubError, _ model: PullRequestsModel, _ loader: FakeLoader) async {
+        loader.failToken(with: error)
+        await model.refresh()
     }
 
     /// The command palette's panel gets its shadow from the window server, so
@@ -308,25 +352,26 @@ private enum Fixtures {
 
     static let selectedID = "m2"
 
-    static let sections = PullRequestSections(
-        mine: [
-            pr("m1", 3, "Add rate limiting to the public search endpoint", repo: "octo-org/api", author: "you",
-               review: .approved, checks: .passing, ago: 60 * 12),
-            pr("m2", 418, "Refactor the session store so background refresh tokens survive app relaunches, keychain migrations and every supported platform's sandbox rules",
-               repo: "acme/platform-api", author: "you", review: .changesRequested, checks: .failing, ago: 60 * 60 * 3),
-            pr("m3", 57, "Sketch the settings screen", repo: "octo-org/desktop", author: "you", draft: true,
-               review: .none, checks: .none, ago: 60 * 60 * 26),
-        ],
-        involved: [
-            pr("i1", 1204, "Bump swift-format to 602.0 and fix new lint findings", repo: "acme/ios-app", author: "maria-dev",
-               review: .reviewRequired, checks: .pending, ago: 60 * 5),
-            pr("i2", 88, "Fix flaky checkout test on CI", repo: "acme/web", author: "jlee",
-               review: .approved, checks: .passing, ago: 60 * 60 * 30),
-        ],
-        reviewRequested: []
-    )
+    static let mine = [
+        pr("m1", 3, "Add rate limiting to the public search endpoint", repo: "octo-org/api", author: "you",
+           review: .approved, checks: .passing, ago: 60 * 12),
+        pr("m2", 418, "Refactor the session store so background refresh tokens survive app relaunches, keychain migrations and every supported platform's sandbox rules",
+           repo: "acme/platform-api", author: "you", review: .changesRequested, checks: .failing, ago: 60 * 60 * 3),
+        pr("m3", 57, "Sketch the settings screen", repo: "octo-org/desktop", author: "you", draft: true,
+           review: .none, checks: .none, ago: 60 * 60 * 26),
+    ]
 
-    static let load = PullRequestLoad(sections: sections)
+    static let involved = [
+        pr("i1", 1204, "Bump swift-format to 602.0 and fix new lint findings", repo: "acme/ios-app", author: "maria-dev",
+           review: .reviewRequired, checks: .pending, ago: 60 * 5),
+        pr("i2", 88, "Fix flaky checkout test on CI", repo: "acme/web", author: "jlee",
+           review: .approved, checks: .passing, ago: 60 * 60 * 30),
+    ]
+
+    static let manyInvolved = (0 ..< 12).map { index in
+        pr("many\(index)", 300 + index, "Move the billing job \(index + 1) to the new queue", repo: "acme/platform-api", author: "jlee",
+           review: .reviewRequired, checks: .passing, ago: 60 * 60 * TimeInterval(index + 1))
+    }
 }
 
 private struct DotfilesRenderState {

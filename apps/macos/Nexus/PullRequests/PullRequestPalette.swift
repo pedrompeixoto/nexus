@@ -57,13 +57,20 @@ enum PullRequestPalette {
 
     static func actions(
         selected: PullRequest?,
+        failedPages: [PullRequestSection] = [],
         refresh: @escaping () -> Void,
+        retryPage: @escaping (PullRequestSection) -> Void = { _ in },
         open: @escaping (PullRequest) -> Void,
         copyLink: @escaping (PullRequest) -> Void
     ) -> [PaletteEntry] {
         var actions: [PaletteEntry] = [
             .action("pull-requests/refresh", title: "Refresh", systemImage: "arrow.clockwise", shortcut: "⌘R", perform: refresh),
         ]
+        actions += failedPages.map { section in
+            .action("pull-requests/retry-\(section)", title: "Retry Loading \(section.title)", systemImage: "arrow.clockwise") {
+                retryPage(section)
+            }
+        }
         if let pr = selected {
             actions += [
                 .action("pull-requests/open", title: "Open in Browser", detail: pr.reference, systemImage: "safari", shortcut: "↵") {

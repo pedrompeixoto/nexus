@@ -84,6 +84,21 @@ struct GitHubErrorBanner: View {
     let retry: () -> Void
 
     var body: some View {
+        GitHubErrorSummary(error: error, retry: retry)
+            .padding(Spacing.lg)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.lg)
+                    .fill(Color.surface)
+                    .strokeBorder(Color.border, lineWidth: Size.border)
+            }
+    }
+}
+
+private struct GitHubErrorSummary: View {
+    let error: GitHubError
+    let retry: () -> Void
+
+    var body: some View {
         let presentation = GitHubErrorPresentation(error)
         HStack(alignment: .center, spacing: Spacing.md) {
             Image(systemName: presentation.systemImage)
@@ -104,13 +119,44 @@ struct GitHubErrorBanner: View {
             }
             RetryButton(variant: .secondary, action: retry)
         }
-        .padding(Spacing.lg)
-        .background {
-            RoundedRectangle(cornerRadius: Radius.lg)
-                .fill(Color.surface)
-                .strokeBorder(Color.border, lineWidth: Size.border)
-        }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The last row of a section with more to load: progress, or why the page
+/// failed. Coming into view loads the page.
+struct PullRequestPageRow: View {
+    let state: PullRequestsModel.SectionState
+    let load: () -> Void
+
+    @State private var isVisible = false
+
+    var body: some View {
+        content
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+            .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
+            .onChange(of: isVisible && !state.isRefreshing && !state.isLoadingPage && state.pageError == nil) { _, shouldLoad in
+                if shouldLoad { load() }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let error = state.pageError {
+            GitHubErrorSummary(error: error, retry: load)
+                .disabled(state.isRefreshing)
+        } else {
+            HStack(spacing: Spacing.md) {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: Size.icon, height: Size.icon)
+                Text(state.list == nil ? "Loading pull requests…" : "Loading more pull requests…")
+                    .textStyle(.caption)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 

@@ -90,6 +90,12 @@ struct Badge: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Set by a list that takes focus itself. `isFocused` is then true for
+    /// every button in it, though none of them has focus.
+    @Entry var isInFocusedList = false
+}
+
 struct NexusButtonStyle: ButtonStyle {
     enum Variant {
         case primary, secondary, destructive, plain
@@ -116,6 +122,7 @@ private struct NexusButton: View {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
+    @Environment(\.isInFocusedList) private var isInFocusedList
     @State private var isHovered = false
 
     var body: some View {
@@ -129,7 +136,7 @@ private struct NexusButton: View {
             .background(background)
             .overlay(overlay)
             .contentShape(RoundedRectangle(cornerRadius: Radius.md))
-            .focusRing(isFocused && isEnabled, radius: Radius.md)
+            .focusRing(isFocused && !isInFocusedList && isEnabled, radius: Radius.md)
             .opacity(isEnabled ? 1 : Opacity.disabled)
             .onHover { isHovered = $0 }
     }

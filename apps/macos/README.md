@@ -186,6 +186,17 @@ The closures run each time the palette opens, so they read current data.
 Actions without a screen work everywhere, as `AppPaletteActions` does for
 Settings. See `PullRequestPalette` for a full example.
 
+## Pull requests
+
+Mine and Involved each load 25 pull requests at a time, newest update first,
+and fail and retry on their own. A page is one GitHub search that starts at the
+update time of the last loaded row (`updated:<=…`) instead of GitHub's cursor:
+cursors are offsets, so they skip rows when a pull request closes or moves, and
+they stop at 1,000 results. Involved is one search with `OR`, which needs the
+`ISSUE_ADVANCED` search type.
+
+⌘R loads each section again as far down as it was, then replaces it.
+
 ## GitHub sign-in
 
 Nexus signs in to GitHub with the [GitHub CLI](https://cli.github.com)'s

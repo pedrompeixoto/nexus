@@ -70,27 +70,72 @@ struct FakeTokenProvider: GitHubTokenProviding {
     }
 }
 
+/// Pages through pull requests as GitHub does, and can fail, or hold a page
+/// until the test lets it go.
 final class FakeLoader: PullRequestLoading {
-    private let results: Mutex<[Result<PullRequestLoad, GitHubError>]>
-
-    init(_ results: [Result<PullRequestLoad, GitHubError>]) {
-        self.results = Mutex(results)
+    struct Request: Equatable {
+        let section: PullRequestSection
+        let start: PullRequestPageStart
     }
 
-    func load() async throws -> PullRequestLoad {
-        try results.withLock { $0.removeFirst() }.get()
-    }
-}
-
-final class AnyErrorLoader: PullRequestLoading {
-    private let results: Mutex<[Result<PullRequestLoad, any Error>]>
-
-    init(_ results: [Result<PullRequestLoad, any Error>]) {
-        self.results = Mutex(results)
+    private struct State {
+        var pullRequests: [PullRequestSection: [PullRequest]]
+        var partialErrors: [String] = []
+        var tokenFailure: (any Error)?
+        var failures: [PullRequestSection: any Error] = [:]
+        var held: Set<PullRequestSection> = []
+        var requests: [Request] = []
     }
 
-    func load() async throws -> PullRequestLoad {
-        try results.withLock { $0.removeFirst() }.get()
+    private let state: Mutex<State>
+    private let pageSize: Int
+
+    init(mine: [PullRequest] = [], involved: [PullRequest] = [], pageSize: Int = 25) {
+        state = Mutex(State(pullRequests: [.mine: mine, .involved: involved]))
+        self.pageSize = pageSize
+    }
+
+    var requests: [Request] { state.withLock { $0.requests } }
+
+    func requestCount(_ section: PullRequestSection) -> Int {
+        requests.count { $0.section == section }
+    }
+
+    func set(_ section: PullRequestSection, _ pullRequests: [PullRequest]) {
+        state.withLock { $0.pullRequests[section] = pullRequests }
+    }
+
+    func setPartialErrors(_ errors: [String]) { state.withLock { $0.partialErrors = errors } }
+    func failToken(with error: (any Error)?) { state.withLock { $0.tokenFailure = error } }
+    func fail(_ section: PullRequestSection, with error: (any Error)?) { state.withLock { $0.failures[section] = error } }
+    func hold(_ section: PullRequestSection) { state.withLock { _ = $0.held.insert(section) } }
+    func release(_ section: PullRequestSection) { state.withLock { _ = $0.held.remove(section) } }
+
+    func token() async throws -> String {
+        if let error = state.withLock({ $0.tokenFailure }) { throw error }
+        return "test-token"
+    }
+
+    func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage {
+        // Answers with what GitHub had when the request arrived, however late.
+        let (result, partialErrors) = state.withLock { state in
+            state.requests.append(Request(section: section, start: start))
+            let failure = state.failures[section]
+            return (failure.map { .failure($0) } ?? Result.success(state.pullRequests[section] ?? []), state.partialErrors)
+        }
+        while state.withLock({ $0.held.contains(section) }) { try await Task.sleep(for: .milliseconds(1)) }
+
+        let matches = PullRequestList.sortedByUpdate(try result.get())
+            .filter { $0.updatedAt <= start.updatedBy ?? .distantFuture }
+        let offset = start.cursor.flatMap { Int($0) } ?? 0
+        let rows = Array(matches.dropFirst(offset).prefix(pageSize))
+        var next: PullRequestPageStart?
+        if offset + rows.count < matches.count, let oldest = rows.last?.updatedAt {
+            next = oldest < start.updatedBy ?? .distantFuture
+                ? PullRequestPageStart(updatedBy: oldest)
+                : PullRequestPageStart(updatedBy: start.updatedBy, cursor: "\(offset + rows.count)")
+        }
+        return PullRequestPage(start: start, pullRequests: rows, matchCount: matches.count, next: next, partialErrors: partialErrors)
     }
 }
 
@@ -152,10 +197,15 @@ func makePullRequest(
     )
 }
 
-func searchPage(nodes: [String], hasNextPage: Bool = false, endCursor: String? = nil) -> String {
+/// `count` pull requests, the first one updated last.
+func makePullRequests(_ prefix: String, _ count: Int, newest: TimeInterval = 10000) -> [PullRequest] {
+    (0 ..< count).map { makePullRequest("\(prefix)\($0)", updated: newest - TimeInterval($0)) }
+}
+
+func searchPage(nodes: [String], count: Int? = nil, hasNextPage: Bool = false, endCursor: String? = nil) -> String {
     let cursor = endCursor.map { "\"\($0)\"" } ?? "null"
     return """
-        {"data":{"search":{"pageInfo":{"hasNextPage":\(hasNextPage),"endCursor":\(cursor)},
+        {"data":{"search":{"issueCount":\(count ?? nodes.count),"pageInfo":{"hasNextPage":\(hasNextPage),"endCursor":\(cursor)},
         "nodes":[\(nodes.joined(separator: ","))]}}}
         """
 }

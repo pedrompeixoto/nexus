@@ -1,21 +1,11 @@
 import Foundation
 
-nonisolated struct PullRequestLoad: Equatable, Sendable {
-    var sections: PullRequestSections
-    var partialErrors: [String] = []
-}
-
 nonisolated protocol PullRequestLoading: Sendable {
-    func load() async throws -> PullRequestLoad
+    func token() async throws -> String
+    func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage
 }
 
 nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
-    static let mineQuery = "is:pr is:open author:@me"
-    static let involvedQuery = "is:pr is:open involves:@me -author:@me"
-    static let reviewRequestedQuery = "is:pr is:open review-requested:@me -author:@me"
-
-    /// GitHub search returns at most 1,000 results.
-    static let maxResults = 1000
     /// GitHub allows 100, but with each PR's reviews and checks that can take
     /// longer than the 10 seconds it gives a query, and it answers 502.
     static let pageSize = 25
@@ -24,51 +14,69 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     var tokenProvider: any GitHubTokenProviding = GHCLI()
     var client = GitHubClient()
 
-    func load() async throws -> PullRequestLoad {
-        let token = try await tokenProvider.token()
-        async let mine = search(Self.mineQuery, token: token)
-        async let involved = search(Self.involvedQuery, token: token)
-        async let requested = search(Self.reviewRequestedQuery, token: token)
-        let (m, i, r) = try await (mine, involved, requested)
-        var seen = Set<String>()
-        return PullRequestLoad(
-            sections: PullRequestSections(mine: m.pullRequests, involved: i.pullRequests, reviewRequested: r.pullRequests),
-            partialErrors: (m.partialErrors + i.partialErrors + r.partialErrors).filter { seen.insert($0).inserted }
-        )
+    /// The sections can't overlap: one has only your own PRs, the other none.
+    /// `involves:` leaves out review requests, so Involved asks for both in one
+    /// search. That gives one order and one count to page through.
+    static func query(for section: PullRequestSection, updatedBy: Date? = nil) -> String {
+        let filter = switch section {
+        case .mine: "author:@me"
+        case .involved: "-author:@me (involves:@me OR review-requested:@me)"
+        }
+        let start = updatedBy.map { " updated:<=\($0.formatted(.iso8601))" } ?? ""
+        return "is:pr is:open \(filter)\(start) sort:updated-desc"
     }
 
-    func search(_ query: String, token: String) async throws -> (pullRequests: [PullRequest], partialErrors: [String]) {
-        var results: [PullRequest] = []
-        var partialErrors: [String] = []
-        var cursor: String?
-        var pageSize = Self.pageSize
-        var requested = 0
-        while requested < Self.maxResults {
-            let page: GraphQLResult<SearchResponse>
+    func token() async throws -> String {
+        try await tokenProvider.token()
+    }
+
+    func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage {
+        var size = start.size
+        while true {
             do {
-                page = try await client.graphQL(
+                let result: GraphQLResult<SearchResponse> = try await client.graphQL(
                     Self.graphQL,
-                    variables: SearchVariables(query: query, first: pageSize, after: cursor),
+                    variables: SearchVariables(
+                        query: Self.query(for: section, updatedBy: start.updatedBy),
+                        first: size,
+                        after: start.cursor
+                    ),
                     token: token
                 )
-            } catch GitHubError.unavailable where pageSize > Self.minPageSize {
+                let pullRequests = result.data.pullRequests
+                return PullRequestPage(
+                    start: start,
+                    pullRequests: pullRequests,
+                    matchCount: result.data.search.issueCount,
+                    next: Self.next(after: pullRequests, result.data.search.pageInfo, start: start, size: size),
+                    partialErrors: result.partialErrors
+                )
+            } catch GitHubError.unavailable where size > Self.minPageSize {
                 // Ask for the same page again, with fewer PRs.
-                pageSize = max(pageSize / 2, Self.minPageSize)
-                continue
+                size = max(size / 2, Self.minPageSize)
             }
-            requested += pageSize
-            results += page.data.pullRequests
-            partialErrors += page.partialErrors
-            let pageInfo = page.data.search.pageInfo
-            guard pageInfo.hasNextPage, let next = pageInfo.endCursor else { break }
-            cursor = next
         }
-        return (results, partialErrors)
     }
 
+    private static func next(
+        after pullRequests: [PullRequest],
+        _ pageInfo: SearchResponse.PageInfo,
+        start: PullRequestPageStart,
+        size: Int
+    ) -> PullRequestPageStart? {
+        guard pageInfo.hasNextPage else { return nil }
+        if let oldest = pullRequests.map(\.updatedAt).min(), oldest < start.updatedBy ?? .distantFuture {
+            return PullRequestPageStart(updatedBy: oldest, size: size)
+        }
+        return pageInfo.endCursor.map { PullRequestPageStart(updatedBy: start.updatedBy, cursor: $0, size: size) }
+    }
+
+    /// `ISSUE_ADVANCED` is the search that understands `OR` and parentheses.
+    /// `ISSUE` finds nothing for them, without an error.
     static let graphQL = """
         query($query: String!, $first: Int!, $after: String) {
-          search(query: $query, type: ISSUE, first: $first, after: $after) {
+          search(query: $query, type: ISSUE_ADVANCED, first: $first, after: $after) {
+            issueCount
             pageInfo { hasNextPage endCursor }
             nodes {
               ... on PullRequest {
@@ -101,6 +109,7 @@ nonisolated struct SearchResponse: Decodable, Sendable {
     let search: Search
 
     struct Search: Decodable, Sendable {
+        let issueCount: Int
         let pageInfo: PageInfo
         let nodes: [Node?]
     }

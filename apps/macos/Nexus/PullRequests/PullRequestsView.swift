@@ -8,6 +8,8 @@ struct PullRequestsView: View {
     @FocusState private var listFocused: Bool
     @State private var keys = ListKeys()
     @State private var copiedLink = false
+    @State private var scrollPosition = ScrollPosition()
+    @State private var place = ScrollPlace()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +23,14 @@ struct PullRequestsView: View {
         .focusedSceneValue(\.refresh, ViewAction(perform: refresh))
         .focusedSceneValue(\.copyLink, model.selectedPullRequest.map { pr in ViewAction { copyLink(pr) } })
         .paletteSource("pullRequests", screen: .pullRequests, actions: {
-            PullRequestPalette.actions(selected: model.selectedPullRequest, refresh: refresh, open: open, copyLink: copyLink)
+            PullRequestPalette.actions(
+                selected: model.selectedPullRequest,
+                failedPages: PullRequestSection.allCases.filter { model[$0].pageError != nil },
+                refresh: refresh,
+                retryPage: loadPage,
+                open: open,
+                copyLink: copyLink
+            )
         })
     }
 
@@ -31,7 +40,7 @@ struct PullRequestsView: View {
                 .textStyle(.title)
                 .foregroundStyle(Color.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            if model.isLoading, model.sections != nil {
+            if model.isRefreshing, model.hasLoaded {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel("Refreshing")
@@ -45,7 +54,7 @@ struct PullRequestsView: View {
                 }
             }
             .buttonStyle(.nexus(.secondary))
-            .disabled(model.isLoading)
+            .disabled(model.isRefreshing)
             .help("Refresh (⌘R)")
         }
         .padding(.horizontal, Spacing.xxl)
@@ -67,7 +76,7 @@ struct PullRequestsView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let sections = model.sections {
+        if model.hasLoaded {
             VStack(spacing: 0) {
                 if let error = model.error {
                     GitHubErrorBanner(error: error, retry: refresh)
@@ -79,10 +88,10 @@ struct PullRequestsView: View {
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
                 }
-                if sections.isEmpty {
+                if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
                 } else {
-                    list(sections)
+                    list
                 }
             }
         } else if let error = model.error {
@@ -98,31 +107,36 @@ struct PullRequestsView: View {
         }
     }
 
-    private func list(_ sections: PullRequestSections) -> some View {
+    private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
-                    section("Mine", empty: "You have no open pull requests.", sections.mine)
-                    section("Involved", empty: "No open pull requests by other people involve you.", sections.involved)
+                    section(.mine)
+                    section(.involved)
                 }
                 .padding(Spacing.xxl)
+                .coordinateSpace(.named(PullRequestSectionView.listSpace))
+                .environment(\.isInFocusedList, listFocused)
             }
+            .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
+                geometry.visibleRect.minY ... max(geometry.visibleRect.minY, geometry.visibleRect.maxY)
+            } action: { _, visible in
+                place.visible = visible
+            }
+            .onChange(of: model.rows) { old, new in place.rowsWillChange(from: old, to: new) }
             .focusable()
             .focused($listFocused)
             .focusEffectDisabled()
-            .onKeyPress(phases: .down, action: handleKey)
-            .onChange(of: model.selection) { _, id in
-                if let id { proxy.scrollTo(id) }
-            }
+            .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
             .onAppear { listFocused = true }
         }
     }
 
-    private func section(_ title: String, empty: String, _ pullRequests: [PullRequest]) -> some View {
-        PullRequestSection(
-            title: title,
-            emptyText: empty,
-            pullRequests: pullRequests,
+    private func section(_ section: PullRequestSection) -> some View {
+        PullRequestSectionView(
+            section: section,
+            state: model[section],
             selection: model.selection,
             listFocused: listFocused,
             onOpen: { pr in
@@ -130,12 +144,20 @@ struct PullRequestsView: View {
                 listFocused = true
                 open(pr)
             },
-            onCopy: copyLink
+            onCopy: copyLink,
+            onLoadPage: { loadPage(of: section) },
+            onRowMoved: { id, top in
+                if let offset = place.rowMoved(id, to: top) { scrollPosition.scrollTo(y: offset) }
+            }
         )
     }
 
     private func refresh() {
         Task { await model.refresh() }
+    }
+
+    private func loadPage(of section: PullRequestSection) {
+        Task { await model.loadPage(of: section) }
     }
 
     private func open(_ pr: PullRequest) {
@@ -152,7 +174,7 @@ struct PullRequestsView: View {
         }
     }
 
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+    private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         let key: ListKeys.Key = switch press.key {
         case .upArrow: .upArrow
@@ -166,68 +188,92 @@ struct PullRequestsView: View {
         case .pending:
             return .handled
         case let .command(command):
-            perform(command)
+            perform(command, proxy: proxy)
             return .handled
         }
     }
 
-    private func perform(_ command: ListCommand) {
+    private func perform(_ command: ListCommand, proxy: ScrollViewProxy) {
         switch command {
         case .up: model.moveSelection(by: -1)
         case .down: model.moveSelection(by: 1)
         case .first: model.selectFirst()
         case .last: model.selectLast()
-        case .open: model.selectedPullRequest.map(open)
-        case .copy: model.selectedPullRequest.map(copyLink)
+        case .open:
+            model.selectedPullRequest.map(open)
+            return
+        case .copy:
+            model.selectedPullRequest.map(copyLink)
+            return
+        }
+        if let section = model.sectionToPrefetch { loadPage(of: section) }
+        guard let selection = model.selection else { return }
+        // Below the last loaded row, show that more is loading, or why not.
+        if let section = PullRequestSection.allCases.first(where: { model[$0].needsPage && model[$0].rows.last?.id == selection }) {
+            proxy.scrollTo(PullRequestSectionView.PageRowID(section: section, start: model[section].list?.next))
+        } else {
+            proxy.scrollTo(selection)
         }
     }
 }
 
-private struct PullRequestSection: View {
-    let title: String
-    let emptyText: String
-    let pullRequests: [PullRequest]
+private struct PullRequestSectionView: View {
+    nonisolated static let listSpace = "pullRequests"
+
+    /// A new one for each page, so a page row that's still in view after a
+    /// short page loads the next.
+    struct PageRowID: Hashable {
+        let section: PullRequestSection
+        let start: PullRequestPageStart?
+    }
+
+    let section: PullRequestSection
+    let state: PullRequestsModel.SectionState
     let selection: PullRequest.ID?
     let listFocused: Bool
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
+    let onLoadPage: () -> Void
+    let onRowMoved: (PullRequest.ID, CGFloat) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(spacing: Spacing.sm) {
-                Text(title)
+                Text(section.title)
                     .textStyle(.headline)
                     .foregroundStyle(Color.textPrimary)
-                Badge(label: "\(pullRequests.count)", monospaced: true)
+                if let list = state.list {
+                    Badge(label: list.countLabel, monospaced: true)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 0) {
-                if pullRequests.isEmpty {
-                    Text(emptyText)
+                if state.rows.isEmpty, !state.needsPage {
+                    Text(section.emptyText)
                         .textStyle(.body)
                         .foregroundStyle(Color.textSecondary)
                         .padding(.horizontal, Spacing.md)
                         .padding(.vertical, Spacing.sm)
                         .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
-                } else {
-                    ForEach(Array(pullRequests.enumerated()), id: \.element.id) { index, pr in
-                        if index > 0 {
-                            Rectangle()
-                                .fill(Color.border)
-                                .frame(height: Size.border)
-                                .padding(.leading, Spacing.md + Size.icon + Spacing.md)
-                        }
-                        PullRequestRow(
-                            pullRequest: pr,
-                            isSelected: pr.id == selection,
-                            showsFocus: listFocused && pr.id == selection,
-                            open: { onOpen(pr) },
-                            copy: { onCopy(pr) }
-                        )
-                        .id(pr.id)
-                    }
+                }
+                ForEach(Array(state.rows.enumerated()), id: \.element.id) { index, pr in
+                    if index > 0 { divider }
+                    PullRequestRow(
+                        pullRequest: pr,
+                        isSelected: pr.id == selection,
+                        showsFocus: listFocused && pr.id == selection,
+                        open: { onOpen(pr) },
+                        copy: { onCopy(pr) }
+                    )
+                    .id(pr.id)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.listSpace)).minY } action: { onRowMoved(pr.id, $0) }
+                }
+                if state.needsPage {
+                    if !state.rows.isEmpty { divider }
+                    PullRequestPageRow(state: state, load: onLoadPage)
+                        .id(PageRowID(section: section, start: state.list?.next))
                 }
             }
             .background(Color.surface)
@@ -238,4 +284,31 @@ private struct PullRequestSection: View {
             }
         }
     }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Color.border)
+            .frame(height: Size.border)
+            .padding(.leading, Spacing.md + Size.icon + Spacing.md)
+    }
+}
+
+extension PullRequestSection {
+    var title: String {
+        switch self {
+        case .mine: "Mine"
+        case .involved: "Involved"
+        }
+    }
+
+    fileprivate var emptyText: String {
+        switch self {
+        case .mine: "You have no open pull requests."
+        case .involved: "No open pull requests by other people involve you."
+        }
+    }
+}
+
+extension PullRequestList {
+    nonisolated var countLabel: String { hasMore ? "\(rows.count) of \(total)" : "\(rows.count)" }
 }
