@@ -165,6 +165,9 @@ private struct Harness {
             defer: false
         )
         window.isReleasedWhenClosed = false
+        // On screen first, as in the app. Otherwise opening the palette also shows
+        // this window, which takes the focus back when the tests are the active app.
+        window.makeKeyAndOrderFront(nil)
         let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
         let log = log
         registry.register(.init(id: "things", screen: .pullRequests, items: {

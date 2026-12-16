@@ -93,6 +93,7 @@ every worktree shares.
 | Path | What it is |
 |---|---|
 | `Nexus.xcodeproj` | The Xcode project: the `Nexus` app target, the `NexusTests` unit test target, the `NexusHook` hook helper and a shared `Nexus` scheme |
+| `Nexus/AppIcon.icon` | The app icon. Edit it with Icon Composer, which comes with Xcode, and follow App icon in [`DESIGN.md`](../../DESIGN.md) |
 | `Nexus/App/` | The app, its window (a sidebar of views), its menu commands and the app delegate that runs background services |
 | `Nexus/CommandPalette/` | The command palette (⌘K), its fuzzy search and the registry views add to |
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
@@ -106,6 +107,9 @@ every worktree shares.
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/run_app.py` | Runs the dev and QA copies of the app |
+| `scripts/package_app.sh` | Builds the Release configuration with a version and zips it. Builds from Xcode and the other tasks say 0.0.0 |
+| `scripts/next_version.sh` | Prints the version after the latest release tag, for the release form |
+| `scripts/release.sh` | Tags `main` as a new version, which GitHub Actions then builds and publishes |
 | `scripts/generate_tokens.py` | Writes `Nexus/DesignSystem/Tokens.generated.swift` from the token files |
 
 `Nexus/`, `NexusTests/` and `NexusHook/` are synchronized folders: files added, moved or

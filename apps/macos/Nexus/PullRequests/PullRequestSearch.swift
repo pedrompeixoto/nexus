@@ -14,9 +14,12 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     static let involvedQuery = "is:pr is:open involves:@me -author:@me"
     static let reviewRequestedQuery = "is:pr is:open review-requested:@me -author:@me"
 
-    /// GitHub search returns at most 1,000 results: 10 pages of 100.
-    static let pageSize = 100
-    static let maxPages = 10
+    /// GitHub search returns at most 1,000 results.
+    static let maxResults = 1000
+    /// GitHub allows 100, but with each PR's reviews and checks that can take
+    /// longer than the 10 seconds it gives a query, and it answers 502.
+    static let pageSize = 25
+    static let minPageSize = 5
 
     var tokenProvider: any GitHubTokenProviding = GHCLI()
     var client = GitHubClient()
@@ -38,12 +41,22 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
         var results: [PullRequest] = []
         var partialErrors: [String] = []
         var cursor: String?
-        for _ in 0 ..< Self.maxPages {
-            let page: GraphQLResult<SearchResponse> = try await client.graphQL(
-                Self.graphQL,
-                variables: SearchVariables(query: query, first: Self.pageSize, after: cursor),
-                token: token
-            )
+        var pageSize = Self.pageSize
+        var requested = 0
+        while requested < Self.maxResults {
+            let page: GraphQLResult<SearchResponse>
+            do {
+                page = try await client.graphQL(
+                    Self.graphQL,
+                    variables: SearchVariables(query: query, first: pageSize, after: cursor),
+                    token: token
+                )
+            } catch GitHubError.unavailable where pageSize > Self.minPageSize {
+                // Ask for the same page again, with fewer PRs.
+                pageSize = max(pageSize / 2, Self.minPageSize)
+                continue
+            }
+            requested += pageSize
             results += page.data.pullRequests
             partialErrors += page.partialErrors
             let pageInfo = page.data.search.pageInfo

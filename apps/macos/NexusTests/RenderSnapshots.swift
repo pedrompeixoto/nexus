@@ -328,7 +328,7 @@ extension RenderSnapshots {
             ("logged-out", [.failure(.notLoggedIn)], nil),
             ("gh-timed-out", [.failure(.ghTimedOut)], nil),
             ("network-error", [.failure(.network("The Internet connection appears to be offline."))], nil),
-            ("api-error", [.failure(.api("GitHub returned HTTP 502: Server Error"))], nil),
+            ("api-error", [.failure(.unavailable(status: 502))], nil),
             ("refresh-failed", [.success(Fixtures.load), .failure(.network("The request timed out."))], Fixtures.selectedID),
             ("partial-results", [.success(PullRequestLoad(sections: Fixtures.sections, partialErrors: [
                 "Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.",

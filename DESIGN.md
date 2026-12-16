@@ -500,6 +500,27 @@ button.
   change in a preview row and write only when the user confirms. Offer undo
   for the reverse action, such as removing what Nexus added.
 
+## App icon
+
+The Nexus mark is an N made of two streams that meet at a hub. Every Nexus app
+uses it. The source is an Icon Composer file,
+[`apps/macos/Nexus/AppIcon.icon`](apps/macos/Nexus/AppIcon.icon), with one SVG
+per layer on a 1024 × 1024 canvas.
+
+| Part | Spec |
+| --- | --- |
+| Background | `color.on-accent` (dark) by default, `color.background` (dark) in dark mode |
+| Streams | `color.accent` (dark) |
+| Hub | `color.text-primary` (dark), in front of the streams |
+
+- The icon uses the dark values in both modes; only its background changes. It
+  can't read the token files, so when one of these colors changes, change it in
+  the icon too.
+- Fills are solid. The platform adds the rounded shape, the light and the
+  shadows, and draws the tinted and clear versions, so don't draw them in. The
+  rules on accent and shadows below are for screens, not for the icon.
+- Keep it readable at 16 points: no thin lines, text or extra parts.
+
 ## Rules
 
 Do:
