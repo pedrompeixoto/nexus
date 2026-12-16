@@ -31,11 +31,11 @@ mise run macos:dev PER-110             # the same for the worktree .worktrees/PE
 mise run macos:qa feature/per-110-fix  # build a branch or commit and run it
 ```
 
-`macos:dev` watches `Nexus/`, rebuilds when files stop changing and relaunches
-the app in the background. If a build fails it prints the errors and leaves the
-last working copy open. A relaunch starts on the first screen again. Ctrl-C
-stops it and quits its copy. Its comment alerts are silent, because every
-running copy sends its own.
+`macos:dev` watches `Nexus/` and `NexusHook/`, rebuilds when files stop changing
+and relaunches the app in the background. If a build fails it prints the errors
+and leaves the last working copy open. A relaunch starts on the first screen
+again. Ctrl-C stops it and quits its copy. Its comment alerts are silent,
+because every running copy sends its own.
 
 `macos:qa` builds only what's committed, from its own copy of the source, so
 edits and new commits don't affect it. It prints the commit, the app and the
