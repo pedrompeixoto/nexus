@@ -92,68 +92,80 @@ struct PullRequestRow: View {
     }
 
     private var badges: some View {
-        HStack(spacing: Spacing.xs) {
+        Self.badges { iconOnly in
             if pullRequest.isDraft {
-                Self.draftBadge
+                Self.draftBadge(iconOnly: iconOnly)
             }
-            reviewBadge
-            checksBadge
+            Self.badge(for: pullRequest.review, iconOnly: iconOnly)
+            Self.badge(for: pullRequest.checks, iconOnly: iconOnly)
         }
-        .fixedSize()
     }
 
     private var reviewBadge: Badge { Self.badge(for: pullRequest.review) }
     private var checksBadge: Badge { Self.badge(for: pullRequest.checks) }
 
-    fileprivate static let draftBadge = Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
-
-    fileprivate static func badge(for review: ReviewStatus) -> Badge {
-        switch review {
-        case .approved:
-            Badge(label: "Approved", variant: .success, systemImage: "checkmark.circle")
-        case .changesRequested:
-            Badge(label: "Changes requested", variant: .error, systemImage: "exclamationmark.circle")
-        case .reviewRequired:
-            Badge(label: "Review required", variant: .warning, systemImage: "eye")
-        case .none:
-            Badge(label: "No reviews", variant: .neutral, systemImage: "minus.circle")
+    /// With their labels if they fit the width the row's layout gives them,
+    /// otherwise only their icons.
+    static func badges(@ViewBuilder _ badges: (_ iconOnly: Bool) -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.xs) { badges(false) }
+                .fixedSize()
+            HStack(spacing: Spacing.xs) { badges(true) }
+                .fixedSize()
         }
     }
 
-    fileprivate static func badge(for checks: CheckStatus) -> Badge {
+    static func draftBadge(iconOnly: Bool = false) -> Badge {
+        Badge(label: "Draft", variant: .neutral, systemImage: "pencil", iconOnly: iconOnly)
+    }
+
+    static func badge(for review: ReviewStatus, iconOnly: Bool = false) -> Badge {
+        switch review {
+        case .approved:
+            Badge(label: "Approved", variant: .success, systemImage: "checkmark.circle", iconOnly: iconOnly)
+        case .changesRequested:
+            Badge(label: "Changes requested", variant: .error, systemImage: "exclamationmark.circle", iconOnly: iconOnly)
+        case .reviewRequired:
+            Badge(label: "Review required", variant: .warning, systemImage: "eye", iconOnly: iconOnly)
+        case .none:
+            Badge(label: "No reviews", variant: .neutral, systemImage: "minus.circle", iconOnly: iconOnly)
+        }
+    }
+
+    static func badge(for checks: CheckStatus, iconOnly: Bool = false) -> Badge {
         switch checks {
         case .passing:
-            Badge(label: "CI passing", variant: .success, systemImage: "checkmark")
+            Badge(label: "CI passing", variant: .success, systemImage: "checkmark", iconOnly: iconOnly)
         case .failing:
-            Badge(label: "CI failing", variant: .error, systemImage: "xmark")
+            Badge(label: "CI failing", variant: .error, systemImage: "xmark", iconOnly: iconOnly)
         case .pending:
-            Badge(label: "CI pending", variant: .warning, systemImage: "clock")
+            Badge(label: "CI pending", variant: .warning, systemImage: "clock", iconOnly: iconOnly)
         case .none:
-            Badge(label: "No CI", variant: .neutral, systemImage: "minus")
+            Badge(label: "No CI", variant: .neutral, systemImage: "minus", iconOnly: iconOnly)
         }
     }
 }
 
-/// Takes no height, and the width of the narrowest row with the widest badges.
-/// A lazy stack doesn't ask its rows how narrow they can get, so without this
-/// the list, and the window, could get narrower than a row, and the row would
-/// overflow its card.
+/// Takes no height, and the width of the narrowest row with a long title and
+/// the widest badges: the title gets `Size.rowTitle`, and the badges show only
+/// their icons. A lazy stack doesn't ask its rows how narrow they can get, so
+/// without this the list, and the window, could get narrower than a row, and
+/// the row would overflow its card.
 struct PullRequestRowsMinWidth: View {
     var body: some View {
         PullRequestRowLayout {
             Color.clear.frame(width: Size.icon, height: 0)
+            Color.clear.frame(width: Size.rowTitle, height: 0)
             Color.clear.frame(width: 0, height: 0)
-            Color.clear.frame(width: 0, height: 0)
-            HStack(spacing: Spacing.xs) {
-                PullRequestRow.draftBadge
+            PullRequestRow.badges { iconOnly in
+                PullRequestRow.draftBadge(iconOnly: iconOnly)
                 ZStack {
-                    ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                    ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
                 ZStack {
-                    ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                    ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
             }
-            .fixedSize()
         }
         .padding(.horizontal, Spacing.md)
         .frame(height: 0)
@@ -168,40 +180,62 @@ struct PullRequestRowsMinWidth: View {
 /// each stack around them multiplies that. With `ViewThatFits` in the subtitle,
 /// one row then took 30 ms. This measures each part once, and answers the
 /// stacks around it from that.
-private struct PullRequestRowLayout: Layout {
+struct PullRequestRowLayout: Layout {
     struct Cache {
-        let icon, title, subtitle, badges: CGSize
+        /// `badges` with their labels, `iconOnlyBadges` without.
+        let icon, title, subtitle, badges, iconOnlyBadges: CGSize
 
         var textHeight: CGFloat { title.height + subtitle.height }
+        var height: CGFloat { max(icon.height, textHeight, badges.height, iconOnlyBadges.height) }
+    }
+
+    /// Where the text starts and how wide it and the badges are, in a row of
+    /// this width.
+    struct Placement: Equatable {
+        let textX, textWidth, badgesWidth: CGFloat
     }
 
     private static let badgesGap = Spacing.md + Spacing.sm + Spacing.md
 
+    /// The badges keep their labels while the title still gets `Size.rowTitle`,
+    /// or all of its width if it's shorter. Otherwise they drop them, so the
+    /// title stays readable.
+    static func placement(width: CGFloat, cache: Cache) -> Placement {
+        let textX = cache.icon.width + Spacing.md
+        let room = width - textX - min(cache.title.width, Size.rowTitle) - badgesGap
+        let badgesWidth = cache.badges.width <= room ? cache.badges.width : cache.iconOnlyBadges.width
+        return Placement(textX: textX, textWidth: max(0, width - textX - badgesGap - badgesWidth), badgesWidth: badgesWidth)
+    }
+
     func makeCache(subviews: Subviews) -> Cache {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        return Cache(icon: sizes[0], title: sizes[1], subtitle: sizes[2], badges: sizes[3])
+        // No width fits the labels, so the badges show only their icons.
+        let iconOnlyBadges = subviews[3].sizeThatFits(ProposedViewSize(width: 0, height: nil))
+        return Cache(icon: sizes[0], title: sizes[1], subtitle: sizes[2], badges: sizes[3], iconOnlyBadges: iconOnlyBadges)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        let minWidth = cache.icon.width + Spacing.md + Self.badgesGap + cache.badges.width
-        let idealWidth = minWidth + max(cache.title.width, cache.subtitle.width)
-        return CGSize(
-            width: max(minWidth, proposal.width ?? idealWidth),
-            height: max(cache.icon.height, cache.textHeight, cache.badges.height)
-        )
+        let parts = cache.icon.width + Spacing.md + Self.badgesGap
+        let minWidth = parts + min(cache.title.width, Size.rowTitle) + cache.iconOnlyBadges.width
+        let idealWidth = parts + max(cache.title.width, cache.subtitle.width) + cache.badges.width
+        return CGSize(width: max(minWidth, proposal.width ?? idealWidth), height: cache.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let placement = Self.placement(width: bounds.width, cache: cache)
         subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
-        subviews[3].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        subviews[3].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY),
+            anchor: .trailing,
+            proposal: ProposedViewSize(width: placement.badgesWidth, height: nil)
+        )
 
-        let x = bounds.minX + cache.icon.width + Spacing.md
-        let width = max(0, bounds.maxX - cache.badges.width - Self.badgesGap - x)
+        let x = bounds.minX + placement.textX
         let top = bounds.midY - cache.textHeight / 2
-        subviews[1].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(width: width, height: cache.title.height))
+        subviews[1].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(width: placement.textWidth, height: cache.title.height))
         subviews[2].place(
             at: CGPoint(x: x, y: top + cache.title.height),
-            proposal: ProposedViewSize(width: width, height: cache.subtitle.height)
+            proposal: ProposedViewSize(width: placement.textWidth, height: cache.subtitle.height)
         )
     }
 
