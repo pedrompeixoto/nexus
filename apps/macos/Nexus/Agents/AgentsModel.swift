@@ -19,6 +19,8 @@ final class AgentsModel {
     @ObservationIgnored private var socket: AgentEventSocket?
     @ObservationIgnored private var branchLookups: Set<String> = []
     @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
+    /// The arrival of the newest socket event applied to each session.
+    @ObservationIgnored private var latestArrival: [String: UInt64] = [:]
     private nonisolated static let log = Logger(subsystem: "com.pmpp.Nexus", category: "agents")
 
     init(
@@ -36,7 +38,7 @@ final class AgentsModel {
 
     func startListening(at url: URL = AgentPaths.socket) {
         socket?.stop()
-        let socket = AgentEventSocket(url: url) { [weak self] data in
+        let socket = AgentEventSocket(url: url) { [weak self] data, arrival in
             let event: AgentEvent?
             do {
                 event = try AgentMessage.decode(data, receivedAt: Date())
@@ -46,7 +48,7 @@ final class AgentsModel {
             }
             guard let event else { return }
             Self.log.debug("Agent event \(String(describing: event.kind)) for \(event.source.rawValue):\(event.sessionID)")
-            Task { @MainActor in self?.receive(event) }
+            Task { @MainActor in self?.receive(event, arrival: arrival) }
         }
         do {
             try socket.start()
@@ -72,8 +74,14 @@ final class AgentsModel {
     }
 
 
-    func receive(_ event: AgentEvent) {
+    /// `arrival` orders events from the socket: one that arrived before the
+    /// session's newest applied event is out of date, so it changes nothing.
+    func receive(_ event: AgentEvent, arrival: UInt64? = nil) {
         let key = AgentSession.key(event.source, event.sessionID)
+        if let arrival {
+            if let latest = latestArrival[key], arrival < latest { return }
+            latestArrival[key] = arrival
+        }
         let parentKey = event.parentID.map { AgentSession.key(event.source, $0) }
         if let parentKey, sessions[parentKey] == nil {
             sessions[parentKey] = AgentSession(
@@ -199,6 +207,7 @@ final class AgentsModel {
         let expired = Set(sessions.values.filter { ($0.endedAt ?? .distantFuture) <= cutoff }.map(\.id))
         guard !expired.isEmpty else { return }
         sessions = sessions.filter { !expired.contains($0.key) && !expired.contains($0.value.parentID ?? "") }
+        latestArrival = latestArrival.filter { sessions[$0.key] != nil }
         if let selection, sessions[selection] == nil {
             self.selection = rows.first?.id
         }

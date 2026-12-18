@@ -415,3 +415,63 @@ struct GitBranchReaderTests {
         #expect(await reader.branch(in: FileManager.default.temporaryDirectory.path(percentEncoded: false)) == nil)
     }
 }
+
+/// Nexus reads connections in parallel, so a session's events can finish
+/// reading out of order. The newest event the agent sent must win.
+@MainActor
+struct AgentEventOrderTests {
+    let key = AgentSession.key(.claudeCode, "sess-1")
+
+    func waitFor(_ model: AgentsModel, until done: (AgentSession?) -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !done(model.sessions[key]), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func event(_ kind: AgentEvent.Kind, activity: String? = nil) -> AgentEvent {
+        AgentEvent(source: .claudeCode, sessionID: "sess-1", kind: kind, cwd: "/tmp/orbit", activity: activity, timestamp: Date())
+    }
+
+    @Test func ignoresAnEventThatArrivedBeforeTheSessionsNewest() {
+        let model = AgentsModel(alerts: AlertRecorder(), branches: FakeBranchReader(), sessionList: nil)
+        model.receive(event(.needsInput, activity: "Asking to use Bash: rm -rf build"), arrival: 41)
+        model.receive(event(.toolStarted, activity: "Reading file38.swift"), arrival: 40)
+        #expect(model.sessions[key]?.status == .needsMe)
+        #expect(model.sessions[key]?.activity == "Asking to use Bash: rm -rf build")
+
+        model.receive(event(.turnEnded), arrival: 42)
+        #expect(model.sessions[key]?.status == .idle)
+    }
+
+    @Test func appliesEventsWithoutAnArrivalInTheOrderReceived() {
+        let model = AgentsModel(alerts: AlertRecorder(), branches: FakeBranchReader(), sessionList: nil)
+        model.receive(event(.needsInput, activity: "Asking to use Bash"))
+        model.receive(event(.toolStarted, activity: "Reading file38.swift"))
+        #expect(model.sessions[key]?.status == .working)
+    }
+
+    @Test func anOlderEventThatFinishesArrivingLastDoesNotReplaceANewerOne() async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("agents.sock")
+        let model = AgentsModel(alerts: AlertRecorder(), branches: FakeBranchReader(), sessionList: nil)
+        model.startListening(at: url)
+        defer { model.stopListening() }
+
+        // The agent sends the tool event first and the permission request
+        // after it, but the tool event's connection is the last to finish.
+        let older = try connectClient(to: url)
+        defer { close(older) }
+        writeAll(claudeMessage(claudePayload("PreToolUse", ["tool_name": "Read", "tool_input": ["file_path": "/tmp/file38.swift"]])), to: older)
+        try sendRaw(claudeMessage(claudePayload("PermissionRequest", ["tool_name": "Bash", "tool_input": ["command": "rm -rf build"]])), to: url)
+        await waitFor(model) { $0?.status == .needsMe }
+        #expect(model.sessions[key]?.status == .needsMe)
+
+        shutdown(older, SHUT_WR)
+        // Time for the older event to be read and, before the fix, applied.
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.sessions[key]?.status == .needsMe)
+        #expect(model.sessions[key]?.activity == "Asking to use Bash: rm -rf build")
+    }
+}

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 nonisolated enum AgentSocketError: Error, Equatable {
     case pathTooLong
@@ -19,20 +20,26 @@ nonisolated enum AgentSocketError: Error, Equatable {
 /// in the listen backlog, unread but not refused, until a reader finishes.
 /// A client that connects once the backlog is full too gets ECONNREFUSED
 /// before it can send anything.
+///
+/// Connections are read in parallel, so messages can finish out of order.
+/// Each comes with its arrival: a number that grows with every connection
+/// accepted, in this process, in the order the clients connected.
 nonisolated final class AgentEventSocket: @unchecked Sendable {
     // @unchecked: `source`, `openConnections` and `acceptingPaused` change only on `queue`.
     static let maxConnections = 32
+    /// Shared by every socket, so a restarted listener keeps counting up.
+    private static let arrivals = Atomic<UInt64>(0)
 
     let url: URL
     private let maxBytes: Int
     private let readTimeout: Duration
-    private let onMessage: @Sendable (Data) -> Void
+    private let onMessage: @Sendable (_ message: Data, _ arrival: UInt64) -> Void
     private let queue = DispatchQueue(label: "com.pmpp.Nexus.agent-events")
     private var source: (any DispatchSourceRead)?
     private var openConnections = 0
     private var acceptingPaused = false
 
-    init(url: URL, maxBytes: Int = AgentMessage.maxBytes, readTimeout: Duration = .seconds(1), onMessage: @escaping @Sendable (Data) -> Void) {
+    init(url: URL, maxBytes: Int = AgentMessage.maxBytes, readTimeout: Duration = .seconds(1), onMessage: @escaping @Sendable (_ message: Data, _ arrival: UInt64) -> Void) {
         self.url = url
         self.maxBytes = maxBytes
         self.readTimeout = readTimeout
@@ -122,10 +129,12 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
                 continue
             }
             openConnections += 1
+            // The backlog is first in, first out, so this is the order the clients connected in.
+            let arrival = Self.arrivals.wrappingAdd(1, ordering: .relaxed).newValue
             // A message is a few KB that can drive a "Needs me" alert: read it
             // ahead of background work, which `.utility` waits behind on a busy Mac.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                if let data = read(client) { onMessage(data) }
+                if let data = read(client) { onMessage(data, arrival) }
                 close(client)
                 queue.async { self.connectionClosed() }
             }

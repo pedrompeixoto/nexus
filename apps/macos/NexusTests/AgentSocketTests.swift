@@ -16,7 +16,7 @@ final class MessageInbox: Sendable {
 
     var received: [Data] { messages.withLock { $0 } }
 
-    func append(_ data: Data) { messages.withLock { $0.append(data) } }
+    func append(_ data: Data, _ arrival: UInt64 = 0) { messages.withLock { $0.append(data) } }
 
     /// Returns as soon as `count` messages have arrived. A busy CI runner can
     /// take seconds to deliver one, so the default wait is long; a test that
@@ -179,10 +179,38 @@ struct AgentEventSocketTests {
         #expect(await inbox.waitForMessages(1) == [message])
     }
 
+    @Test func numbersConnectionsInTheOrderTheyConnect() async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let arrivals = Mutex<[String: UInt64]>([:])
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock")) { data, arrival in
+            arrivals.withLock { $0[String(decoding: data, as: UTF8.self)] = arrival }
+        }
+        try socket.start()
+        defer { socket.stop() }
+
+        func waitFor(_ message: String) async {
+            let deadline = ContinuousClock.now + .seconds(15)
+            while arrivals.withLock({ $0[message] }) == nil, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        // The first client connects first but finishes sending last.
+        let first = try connectClient(to: socket.url)
+        defer { close(first) }
+        writeAll(Data("first".utf8), to: first)
+        try sendRaw(Data("second".utf8), to: socket.url)
+        await waitFor("second")
+        shutdown(first, SHUT_WR)
+        await waitFor("first")
+        let (firstArrival, secondArrival) = arrivals.withLock { ($0["first"], $0["second"]) }
+        #expect(try #require(firstArrival) < #require(secondArrival))
+    }
+
     @Test func stopsAndRemovesTheSocketWhileEveryConnectionIsTaken() throws {
         let folder = try makeShortTemporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), readTimeout: .seconds(30)) { _ in }
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), readTimeout: .seconds(30)) { _, _ in }
         try socket.start()
 
         var silent: [Int32] = []
@@ -232,7 +260,7 @@ struct AgentEventSocketTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("agents.sock")
         FileManager.default.createFile(atPath: url.path, contents: Data("stale".utf8))
-        let socket = AgentEventSocket(url: url) { _ in }
+        let socket = AgentEventSocket(url: url) { _, _ in }
         try socket.start()
         socket.stop()
         #expect(!FileManager.default.fileExists(atPath: url.path))
@@ -240,7 +268,7 @@ struct AgentEventSocketTests {
 
     @Test func refusesAPathThatDoesNotFit() {
         let url = URL(fileURLWithPath: "/tmp/" + String(repeating: "x", count: 120) + "/agents.sock")
-        let socket = AgentEventSocket(url: url) { _ in }
+        let socket = AgentEventSocket(url: url) { _, _ in }
         #expect(throws: AgentSocketError.pathTooLong) { try socket.start() }
     }
 }
