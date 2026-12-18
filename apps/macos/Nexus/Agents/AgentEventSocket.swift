@@ -15,19 +15,31 @@ nonisolated enum AgentSocketError: Error, Equatable {
 }
 
 /// A connection is one message: the client writes it and closes.
+///
+/// At most `maxConnections` are read at once. Past that, new connections wait
+/// in the listen backlog, unread but not refused, until a reader finishes.
+/// A client that connects once the backlog is full too gets ECONNREFUSED
+/// before it can send anything.
+///
+/// Connections are read in parallel, so messages can finish out of order.
+/// Each comes with its arrival: a number that grows with every connection
+/// accepted, in this process, in the order the clients connected.
 nonisolated final class AgentEventSocket: @unchecked Sendable {
-    // @unchecked: `listener` and `source` change only on `queue`.
+    // @unchecked: `source`, `openConnections` and `acceptingPaused` change only on `queue`.
     static let maxConnections = 32
+    /// Shared by every socket, so a restarted listener keeps counting up.
+    private static let arrivals = Atomic<UInt64>(0)
 
     let url: URL
     private let maxBytes: Int
     private let readTimeout: Duration
-    private let onMessage: @Sendable (Data) -> Void
+    private let onMessage: @Sendable (_ message: Data, _ arrival: UInt64) -> Void
     private let queue = DispatchQueue(label: "com.pmpp.Nexus.agent-events")
-    private let openConnections = Mutex(0)
     private var source: (any DispatchSourceRead)?
+    private var openConnections = 0
+    private var acceptingPaused = false
 
-    init(url: URL, maxBytes: Int = AgentMessage.maxBytes, readTimeout: Duration = .seconds(1), onMessage: @escaping @Sendable (Data) -> Void) {
+    init(url: URL, maxBytes: Int = AgentMessage.maxBytes, readTimeout: Duration = .seconds(1), onMessage: @escaping @Sendable (_ message: Data, _ arrival: UInt64) -> Void) {
         self.url = url
         self.maxBytes = maxBytes
         self.readTimeout = readTimeout
@@ -49,6 +61,9 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
     func stop() {
         queue.sync {
             source?.cancel()
+            // A suspended source runs its cancel handler only once resumed.
+            if acceptingPaused { source?.resume() }
+            acceptingPaused = false
             source = nil
         }
         // The cancel handler, which closes and removes the socket, runs on `queue` after the cancel.
@@ -87,7 +102,7 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
             throw .system("bind", code)
         }
         chmod(path, 0o600)
-        guard Darwin.listen(fd, 64) == 0 else {
+        guard Darwin.listen(fd, SOMAXCONN) == 0 else {
             let code = errno
             close(fd)
             unlink(path)
@@ -106,21 +121,38 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
     }
 
     private func acceptAll(_ listener: Int32) {
-        while true {
+        while openConnections < Self.maxConnections {
             let client = accept(listener, nil, nil)
             guard client >= 0 else { return }
-            guard isSameUser(client), reserveConnection() else {
+            guard isSameUser(client) else {
                 close(client)
                 continue
             }
-            DispatchQueue.global(qos: .utility).async { [self] in
-                defer {
-                    close(client)
-                    openConnections.withLock { $0 -= 1 }
-                }
-                if let data = read(client) { onMessage(data) }
+            openConnections += 1
+            // The backlog is first in, first out, so this is the order the clients connected in.
+            let arrival = Self.arrivals.wrappingAdd(1, ordering: .relaxed).newValue
+            // A message is a few KB that can drive a "Needs me" alert: read it
+            // ahead of background work, which `.utility` waits behind on a busy Mac.
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                if let data = read(client) { onMessage(data, arrival) }
+                close(client)
+                queue.async { self.connectionClosed() }
             }
         }
+        // Leave the rest in the backlog, so a slow or silent client delays an
+        // event that has arrived instead of getting it dropped.
+        source?.suspend()
+        acceptingPaused = true
+    }
+
+    /// Whether new connections are waiting in the backlog because every slot is taken.
+    var isAcceptingPaused: Bool { queue.sync { acceptingPaused } }
+
+    private func connectionClosed() {
+        openConnections -= 1
+        guard acceptingPaused, let source else { return }
+        acceptingPaused = false
+        source.resume()
     }
 
     private func isSameUser(_ client: Int32) -> Bool {
@@ -129,36 +161,43 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
         return getpeereid(client, &uid, &gid) == 0 && uid == getuid()
     }
 
-    private func reserveConnection() -> Bool {
-        openConnections.withLock { count in
-            guard count < Self.maxConnections else { return false }
-            count += 1
-            return true
-        }
+    private func read(_ client: Int32) -> Data? {
+        Self.readMessage(from: client, maxBytes: maxBytes, deadline: ContinuousClock.now + readTimeout)
     }
 
-    private func read(_ client: Int32) -> Data? {
-        // Accepted sockets inherit the listener's O_NONBLOCK on Darwin.
-        _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
-        var on: Int32 = 1
-        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        let timeout = readTimeout.components
-        var interval = timeval(tv_sec: Int(timeout.seconds), tv_usec: Int32(timeout.attoseconds / 1_000_000_000_000))
-        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &interval, socklen_t(MemoryLayout<timeval>.size))
-
-        let deadline = ContinuousClock.now + readTimeout
+    /// Reads one message: everything the client sends before it closes its end.
+    /// Returns nil if the message grows past `maxBytes`, or if the client is
+    /// still sending at `deadline`. The deadline is checked only when there's
+    /// nothing left to read, so a message that has fully arrived is delivered
+    /// however long this thread was paused, and the work done after the
+    /// deadline is bounded by `maxBytes`.
+    static func readMessage(from client: Int32, maxBytes: Int, deadline: ContinuousClock.Instant) -> Data? {
+        // Accepted sockets inherit the listener's O_NONBLOCK on Darwin; set it
+        // anyway, since `poll` below does the waiting.
+        _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) | O_NONBLOCK)
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 1 << 16)
-        while ContinuousClock.now < deadline {
+        while true {
             let count = buffer.withUnsafeMutableBytes { Darwin.read(client, $0.baseAddress, $0.count) }
             if count == 0 { return data }
-            if count < 0 {
-                if errno == EINTR { continue }
+            if count > 0 {
+                data.append(contentsOf: buffer[0 ..< count])
+                if data.count > maxBytes { return nil }
+                continue
+            }
+            switch errno {
+            case EINTR:
+                continue
+            case EAGAIN:
+                let left = deadline - ContinuousClock.now
+                guard left > .zero else { return nil }
+                // Whether poll finds data, times out or is interrupted, the next
+                // read finds out what's waiting.
+                var poller = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+                _ = poll(&poller, 1, Int32((min(left, .seconds(1)) / .milliseconds(1)).rounded(.up)))
+            default:
                 return nil
             }
-            data.append(contentsOf: buffer[0 ..< count])
-            if data.count > maxBytes { return nil }
         }
-        return nil
     }
 }

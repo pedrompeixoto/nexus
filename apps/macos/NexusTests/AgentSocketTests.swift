@@ -16,9 +16,12 @@ final class MessageInbox: Sendable {
 
     var received: [Data] { messages.withLock { $0 } }
 
-    func append(_ data: Data) { messages.withLock { $0.append(data) } }
+    func append(_ data: Data, _ arrival: UInt64 = 0) { messages.withLock { $0.append(data) } }
 
-    func waitForMessages(_ count: Int, timeout: Duration = .seconds(3)) async -> [Data] {
+    /// Returns as soon as `count` messages have arrived. A busy CI runner can
+    /// take seconds to deliver one, so the default wait is long; a test that
+    /// checks nothing arrives passes a short timeout.
+    func waitForMessages(_ count: Int, timeout: Duration = .seconds(15)) async -> [Data] {
         let deadline = ContinuousClock.now + timeout
         while received.count < count, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
@@ -27,9 +30,8 @@ final class MessageInbox: Sendable {
     }
 }
 
-func sendRaw(_ data: Data, to socket: URL) throws {
+func connectClient(to socket: URL) throws -> Int32 {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-    defer { close(fd) }
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
     let path = socket.path(percentEncoded: false)
@@ -38,18 +40,90 @@ func sendRaw(_ data: Data, to socket: URL) throws {
         buffer[path.utf8.count] = 0
     }
     let connected = withUnsafePointer(to: &address) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
     }
-    guard connected == 0 else { throw POSIXError(.ECONNREFUSED) }
+    guard connected == 0 else {
+        close(fd)
+        throw POSIXError(.ECONNREFUSED)
+    }
     var on: Int32 = 1
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    return fd
+}
+
+func sendRaw(_ data: Data, to socket: URL) throws {
+    let fd = try connectClient(to: socket)
+    defer { close(fd) }
+    writeAll(data, to: fd)
+}
+
+func writeAll(_ data: Data, to fd: Int32) {
     data.withUnsafeBytes { buffer in
         var offset = 0
         while offset < buffer.count {
-            let sent = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+            let sent = Darwin.write(fd, buffer.baseAddress! + offset, buffer.count - offset)
             if sent <= 0 { break }
             offset += sent
         }
+    }
+}
+
+/// Both ends of a connected Unix socket, standing in for an accepted
+/// connection and the hook helper on its other end.
+struct SocketPair: ~Copyable {
+    let reader: Int32
+    private(set) var writer: Int32
+
+    init() throws {
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { throw POSIXError(.EMFILE) }
+        reader = fds[0]
+        writer = fds[1]
+        var on: Int32 = 1
+        setsockopt(writer, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    /// Like the hook helper: the message is complete once the sender closes its end.
+    /// `shutdown` ends the stream at once. `close` alone can leave it open for a
+    /// moment while another test is starting a process, which holds a copy of
+    /// every descriptor.
+    mutating func closeWriter() {
+        shutdown(writer, SHUT_WR)
+        close(writer)
+        writer = -1
+    }
+
+    deinit {
+        close(reader)
+        if writer >= 0 { close(writer) }
+    }
+}
+
+@Suite
+struct AgentMessageReadTests {
+    @Test func deliversAMessageThatArrivedWhileTheReaderWasPausedPastItsDeadline() throws {
+        var pair = try SocketPair()
+        let message = claudeMessage(claudePayload("Notification", ["notification_type": "permission_prompt", "message": "Claude needs your permission"]))
+        writeAll(message, to: pair.writer)
+        pair.closeWriter()
+        // The reader set its deadline, then didn't run again until long after it.
+        let deadline = ContinuousClock.now - .seconds(10)
+        #expect(AgentEventSocket.readMessage(from: pair.reader, maxBytes: AgentMessage.maxBytes, deadline: deadline) == message)
+    }
+
+    @Test func cutsOffASenderThatHasNotFinishedByTheDeadline() throws {
+        let pair = try SocketPair()
+        writeAll(Data("claude-code\n{\"hook_event_name\":".utf8), to: pair.writer)
+        let start = ContinuousClock.now
+        #expect(AgentEventSocket.readMessage(from: pair.reader, maxBytes: AgentMessage.maxBytes, deadline: start + .milliseconds(200)) == nil)
+        #expect(ContinuousClock.now - start >= .milliseconds(200))
+    }
+
+    @Test func rejectsAnOversizedMessageEvenWhenItHasFullyArrived() throws {
+        var pair = try SocketPair()
+        writeAll(Data(repeating: UInt8(ascii: "a"), count: 1025), to: pair.writer)
+        pair.closeWriter()
+        #expect(AgentEventSocket.readMessage(from: pair.reader, maxBytes: 1024, deadline: .now + .seconds(15)) == nil)
     }
 }
 
@@ -79,9 +153,106 @@ struct AgentEventSocketTests {
         try socket.start()
         defer { socket.stop() }
 
+        let largest = Data(repeating: UInt8(ascii: "b"), count: 1024)
+        try sendRaw(Data(repeating: UInt8(ascii: "a"), count: 1025), to: socket.url)
         try sendRaw(Data(repeating: UInt8(ascii: "a"), count: 4096), to: socket.url)
-        try sendRaw(Data("small".utf8), to: socket.url)
-        #expect(await inbox.waitForMessages(2, timeout: .milliseconds(500)) == [Data("small".utf8)])
+        try sendRaw(largest, to: socket.url)
+        #expect(await inbox.waitForMessages(1) == [largest])
+        #expect(await inbox.waitForMessages(2, timeout: .milliseconds(300)) == [largest])
+    }
+
+    @Test func deliversAnEventThatArrivesWhileEveryConnectionIsTaken() async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = MessageInbox()
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), onMessage: inbox.append)
+        try socket.start()
+        defer { socket.stop() }
+
+        var silent: [Int32] = []
+        defer { silent.forEach { close($0) } }
+        for _ in 0 ..< AgentEventSocket.maxConnections {
+            silent.append(try connectClient(to: socket.url))
+        }
+        let message = claudeMessage(claudePayload("Stop"))
+        try sendRaw(message, to: socket.url)
+        #expect(await inbox.waitForMessages(1) == [message])
+    }
+
+    @Test func numbersConnectionsInTheOrderTheyConnect() async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let arrivals = Mutex<[String: UInt64]>([:])
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock")) { data, arrival in
+            arrivals.withLock { $0[String(decoding: data, as: UTF8.self)] = arrival }
+        }
+        try socket.start()
+        defer { socket.stop() }
+
+        func waitFor(_ message: String) async {
+            let deadline = ContinuousClock.now + .seconds(15)
+            while arrivals.withLock({ $0[message] }) == nil, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        // The first client connects first but finishes sending last.
+        let first = try connectClient(to: socket.url)
+        defer { close(first) }
+        writeAll(Data("first".utf8), to: first)
+        try sendRaw(Data("second".utf8), to: socket.url)
+        await waitFor("second")
+        shutdown(first, SHUT_WR)
+        await waitFor("first")
+        let (firstArrival, secondArrival) = arrivals.withLock { ($0["first"], $0["second"]) }
+        #expect(try #require(firstArrival) < #require(secondArrival))
+    }
+
+    @Test func stopsAndRemovesTheSocketWhileEveryConnectionIsTaken() throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), readTimeout: .seconds(30)) { _, _ in }
+        try socket.start()
+
+        var silent: [Int32] = []
+        defer { silent.forEach { close($0) } }
+        for _ in 0 ... AgentEventSocket.maxConnections {
+            silent.append(try connectClient(to: socket.url))
+        }
+        let start = ContinuousClock.now
+        while !socket.isAcceptingPaused, ContinuousClock.now - start < .seconds(15) {
+            usleep(10_000)
+        }
+        #expect(socket.isAcceptingPaused)
+        socket.stop()
+        #expect(!FileManager.default.fileExists(atPath: socket.url.path))
+    }
+
+    @Test(arguments: [false, true])
+    func cutsOffAClientThatNeverFinishes(trickling: Bool) async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = MessageInbox()
+        let readTimeout = Duration.milliseconds(300)
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), readTimeout: readTimeout, onMessage: inbox.append)
+        try socket.start()
+        defer { socket.stop() }
+
+        let start = ContinuousClock.now
+        let client = try connectClient(to: socket.url)
+        defer { close(client) }
+        writeAll(Data("claude-code\n".utf8), to: client)
+        var closedByNexus = false
+        while !closedByNexus, ContinuousClock.now - start < .seconds(15) {
+            if trickling { writeAll(Data("{".utf8), to: client) }
+            var poller = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+            if poll(&poller, 1, 50) > 0 {
+                var byte: UInt8 = 0
+                closedByNexus = Darwin.read(client, &byte, 1) <= 0
+            }
+        }
+        #expect(closedByNexus)
+        #expect(ContinuousClock.now - start >= readTimeout)
+        #expect(await inbox.waitForMessages(1, timeout: .milliseconds(300)).isEmpty)
     }
 
     @Test func replacesAStaleSocketFileAndRemovesItOnStop() throws {
@@ -89,7 +260,7 @@ struct AgentEventSocketTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("agents.sock")
         FileManager.default.createFile(atPath: url.path, contents: Data("stale".utf8))
-        let socket = AgentEventSocket(url: url) { _ in }
+        let socket = AgentEventSocket(url: url) { _, _ in }
         try socket.start()
         socket.stop()
         #expect(!FileManager.default.fileExists(atPath: url.path))
@@ -97,7 +268,7 @@ struct AgentEventSocketTests {
 
     @Test func refusesAPathThatDoesNotFit() {
         let url = URL(fileURLWithPath: "/tmp/" + String(repeating: "x", count: 120) + "/agents.sock")
-        let socket = AgentEventSocket(url: url) { _ in }
+        let socket = AgentEventSocket(url: url) { _, _ in }
         #expect(throws: AgentSocketError.pathTooLong) { try socket.start() }
     }
 }
