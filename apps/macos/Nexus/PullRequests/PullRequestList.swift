@@ -1,6 +1,6 @@
 import Foundation
 
-nonisolated enum PullRequestSection: CaseIterable, Sendable {
+nonisolated enum PullRequestSection: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
     case mine
     case involved
 }
@@ -8,7 +8,7 @@ nonisolated enum PullRequestSection: CaseIterable, Sendable {
 /// Where a page starts. GitHub's own cursors are offsets, so a pull request
 /// that closes or gets an update while the list is open would shift the rest
 /// and make the next page skip some. Starting from an update time doesn't.
-nonisolated struct PullRequestPageStart: Hashable, Sendable {
+nonisolated struct PullRequestPageStart: Hashable, Codable, Sendable {
     /// Only pull requests last updated at this time or earlier.
     var updatedBy: Date?
     /// GitHub's cursor within `updatedBy`, for when a whole page has the same
@@ -27,7 +27,7 @@ nonisolated struct PullRequestPage: Equatable, Sendable {
 }
 
 /// The loaded part of a section, newest update first.
-nonisolated struct PullRequestList: Equatable, Sendable {
+nonisolated struct PullRequestList: Equatable, Codable, Sendable {
     private(set) var rows: [PullRequest] = []
     private(set) var total = 0
     private(set) var next: PullRequestPageStart?
@@ -55,6 +55,17 @@ nonisolated struct PullRequestList: Equatable, Sendable {
             total = rows.count
         }
         partialErrors += page.partialErrors.filter { !partialErrors.contains($0) }
+    }
+
+    /// The first `count` rows, with the rest left to load as the next page.
+    func prefix(_ count: Int) -> PullRequestList {
+        guard rows.count > count, let last = rows.prefix(count).last else { return self }
+        var list = self
+        list.rows = Array(rows.prefix(count))
+        // Starts at the last kept row's update time, so rows with the same
+        // time aren't skipped. The overlap is dropped when the page loads.
+        list.next = PullRequestPageStart(updatedBy: last.updatedAt)
+        return list
     }
 
     /// Whether this list, loaded from the top, reaches as far down as `old`

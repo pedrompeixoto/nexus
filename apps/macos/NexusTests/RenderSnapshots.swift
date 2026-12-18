@@ -118,7 +118,7 @@ extension RenderSnapshots {
         ]
         for (name, apply) in states {
             for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                let pullRequests = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved))
+                let pullRequests = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
                 await pullRequests.refresh()
                 pullRequests.selection = Fixtures.selectedID
                 let recents = RecentItems(store: MemoryStore())
@@ -370,16 +370,29 @@ extension RenderSnapshots {
                 loader.fail(.involved, with: GitHubError.notLoggedIn)
                 await model.loadPage(of: .involved)
             }),
+            ("statuses-loading", { model, loader in
+                loader.holdStatuses()
+                Task { await model.refresh() }
+                while model[.involved].list == nil || model[.mine].list == nil { await Task.yield() }
+            }),
+            ("saved-offline", { model, loader in
+                loader.fail(.mine, with: offline)
+                loader.fail(.involved, with: offline)
+                await model.refresh()
+            }),
         ]
+        let saved = ["saved-offline": Fixtures.saved]
 
         for (name, load) in states {
             for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                let loader = FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, pageSize: 5)
-                let model = PullRequestsModel(loader: loader)
+                let loader = FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses, pageSize: 5)
+                let cache = FakePullRequestCache(saved[name].map { ["octocat": $0] } ?? [:])
+                let model = PullRequestsModel(loader: loader, cache: cache)
                 await load(model, loader)
                 if model.hasLoaded, !model.isEmpty { model.selection = Fixtures.selectedID }
                 let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance)
                 loader.release(.involved)
+                loader.releaseStatuses()
                 try png.write(to: folder.appendingPathComponent("\(name)-\(mode).png"))
             }
         }
@@ -470,8 +483,8 @@ private enum Fixtures {
     static func pr(
         _ id: String, _ number: Int, _ title: String, repo: String, author: String, draft: Bool = false,
         review: ReviewStatus, checks: CheckStatus, ago: TimeInterval
-    ) -> PullRequest {
-        PullRequest(
+    ) -> (PullRequest, PullRequestStatus) {
+        let pullRequest = PullRequest(
             id: id,
             number: number,
             title: title,
@@ -479,15 +492,34 @@ private enum Fixtures {
             repository: repo,
             author: author,
             isDraft: draft,
-            review: review,
-            checks: checks,
             updatedAt: now.addingTimeInterval(-ago)
+        )
+        return (pullRequest, PullRequestStatus(review: review, checks: checks))
+    }
+
+    static var mine: [PullRequest] { mineWithStatus.map(\.0) }
+    static var involved: [PullRequest] { involvedWithStatus.map(\.0) }
+    static var manyInvolved: [PullRequest] { manyInvolvedWithStatus.map(\.0) }
+    static let statuses = Dictionary(
+        (mineWithStatus + involvedWithStatus + manyInvolvedWithStatus).map { ($0.0.id, $0.1) },
+        uniquingKeysWith: { $1 }
+    )
+
+    /// What was saved three hours before.
+    static var saved: PullRequestSnapshot {
+        PullRequestSnapshot(
+            savedAt: now.addingTimeInterval(-60 * 60 * 3),
+            lists: [
+                .mine: PullRequestList(PullRequestPage(pullRequests: mine, matchCount: mine.count)),
+                .involved: PullRequestList(PullRequestPage(pullRequests: involved, matchCount: involved.count)),
+            ],
+            statuses: statuses
         )
     }
 
     static let selectedID = "m2"
 
-    static let mine = [
+    static let mineWithStatus = [
         pr("m1", 3, "Add rate limiting to the public search endpoint", repo: "octo-org/api", author: "you",
            review: .approved, checks: .passing, ago: 60 * 12),
         pr("m2", 418, "Refactor the session store so background refresh tokens survive app relaunches, keychain migrations and every supported platform's sandbox rules",
@@ -496,14 +528,14 @@ private enum Fixtures {
            review: .none, checks: .none, ago: 60 * 60 * 26),
     ]
 
-    static let involved = [
+    static let involvedWithStatus = [
         pr("i1", 1204, "Bump swift-format to 602.0 and fix new lint findings", repo: "acme/ios-app", author: "maria-dev",
            review: .reviewRequired, checks: .pending, ago: 60 * 5),
         pr("i2", 88, "Fix flaky checkout test on CI", repo: "acme/web", author: "jlee",
            review: .approved, checks: .passing, ago: 60 * 60 * 30),
     ]
 
-    static let manyInvolved = (0 ..< 12).map { index in
+    static let manyInvolvedWithStatus = (0 ..< 12).map { index in
         pr("many\(index)", 300 + index, "Move the billing job \(index + 1) to the new queue", repo: "acme/platform-api", author: "jlee",
            review: .reviewRequired, checks: .passing, ago: 60 * 60 * TimeInterval(index + 1))
     }

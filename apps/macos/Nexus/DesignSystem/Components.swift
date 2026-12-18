@@ -43,12 +43,18 @@ struct ShortcutHint: View {
 struct Badge: View {
     enum Variant {
         case neutral, accent, success, warning, error
+        /// Stands in for a status that's still loading.
+        case placeholder
     }
 
     let label: String
     var variant: Variant = .neutral
     var systemImage: String?
     var monospaced = false
+    /// For a label that doesn't say it all, such as a placeholder's.
+    var accessibilityLabel: String?
+
+    var spokenLabel: String { accessibilityLabel ?? label }
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
@@ -67,13 +73,18 @@ struct Badge: View {
         .foregroundStyle(labelColor)
         .padding(.horizontal, Spacing.sm)
         .frame(height: Size.badge)
-        .background(Capsule().fill(fill))
+        .background {
+            Capsule()
+                .fill(fill)
+                .strokeBorder(variant == .placeholder ? Color.border : .clear, lineWidth: Size.border)
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(spokenLabel, isEnabled: accessibilityLabel != nil)
     }
 
     private var labelColor: Color {
         switch variant {
-        case .neutral: Color.textSecondary
+        case .neutral, .placeholder: Color.textSecondary
         case .accent: Color.accent
         case .success: Color.success
         case .warning: Color.warning
@@ -85,6 +96,7 @@ struct Badge: View {
     private var fill: Color {
         switch variant {
         case .neutral: Color.border
+        case .placeholder: Color.surface
         default: Color.surface.mix(with: labelColor, by: Opacity.tint)
         }
     }

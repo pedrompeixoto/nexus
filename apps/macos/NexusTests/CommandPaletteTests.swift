@@ -8,17 +8,17 @@ struct CommandPaletteTests {
         PullRequest(
             id: "a", number: 3, title: "Add rate limiting to the search endpoint",
             url: URL(string: "https://github.com/octo-org/api/pull/3")!, repository: "octo-org/api", author: "you",
-            isDraft: false, review: .approved, checks: .passing, updatedAt: Date(timeIntervalSince1970: 3)
+            isDraft: false, updatedAt: Date(timeIntervalSince1970: 3)
         ),
         PullRequest(
             id: "b", number: 418, title: "Refactor the session store",
             url: URL(string: "https://github.com/acme/platform/pull/418")!, repository: "acme/platform", author: "you",
-            isDraft: false, review: .none, checks: .none, updatedAt: Date(timeIntervalSince1970: 2)
+            isDraft: false, updatedAt: Date(timeIntervalSince1970: 2)
         ),
         PullRequest(
             id: "c", number: 88, title: "Fix flaky checkout test",
             url: URL(string: "https://github.com/acme/web/pull/88")!, repository: "acme/web", author: "someone",
-            isDraft: true, review: .none, checks: .none, updatedAt: Date(timeIntervalSince1970: 1)
+            isDraft: true, updatedAt: Date(timeIntervalSince1970: 1)
         ),
     ]
 

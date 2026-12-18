@@ -163,7 +163,8 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .badge.success { color: var(--color-success); }
 .badge.warning { color: var(--color-warning); }
 .badge.error { color: var(--color-error); }
-.badge:not(.neutral) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
+.badge.placeholder { color: var(--color-text-secondary); border: var(--size-border) solid var(--color-border); }
+.badge:not(.neutral, .placeholder) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
 
 /* Code block */
 .code-block { margin: 0; padding: var(--space-md); background: var(--color-background); border: var(--size-border) solid var(--color-border);
@@ -650,6 +651,7 @@ function render() {
       <span class="badge neutral">Backlog</span><span class="badge accent">In review</span>
       <span class="badge success">${icon('check')}Passing</span><span class="badge warning">Needs review</span>
       <span class="badge error">${icon('x')}Failing</span>
+      <span class="badge placeholder" aria-label="CI status loading">… CI</span>
     </div></section>
 
   <section id="code-block">${sectionHead('code-block', 'Code block')}

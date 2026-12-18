@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PullRequestRow: View {
     let pullRequest: PullRequest
+    /// Nil until it loads.
+    let status: PullRequestStatus?
     let isSelected: Bool
     let showsFocus: Bool
     let open: () -> Void
@@ -83,8 +85,8 @@ struct PullRequestRow: View {
             "\(pullRequest.repository) number \(pullRequest.number)",
             "by \(pullRequest.author)",
             pullRequest.isDraft ? "Draft" : nil,
-            reviewBadge.label,
-            checksBadge.label,
+            reviewBadge.spokenLabel,
+            checksBadge.spokenLabel,
             "updated \(updated)",
         ]
         .compactMap { $0 }
@@ -102,10 +104,14 @@ struct PullRequestRow: View {
         .fixedSize()
     }
 
-    private var reviewBadge: Badge { Self.badge(for: pullRequest.review) }
-    private var checksBadge: Badge { Self.badge(for: pullRequest.checks) }
+    private var reviewBadge: Badge { status.map { Self.badge(for: $0.review) } ?? Self.reviewPlaceholder }
+    private var checksBadge: Badge { status.map { Self.badge(for: $0.checks) } ?? Self.checksPlaceholder }
 
     fileprivate static let draftBadge = Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
+
+    /// Until the status loads. Never looks like "No reviews" or "No CI".
+    fileprivate static let reviewPlaceholder = Badge(label: "Review", variant: .placeholder, systemImage: "ellipsis", accessibilityLabel: "Review status loading")
+    fileprivate static let checksPlaceholder = Badge(label: "CI", variant: .placeholder, systemImage: "ellipsis", accessibilityLabel: "CI status loading")
 
     fileprivate static func badge(for review: ReviewStatus) -> Badge {
         switch review {
@@ -147,9 +153,11 @@ struct PullRequestRowsMinWidth: View {
             HStack(spacing: Spacing.xs) {
                 PullRequestRow.draftBadge
                 ZStack {
+                    PullRequestRow.reviewPlaceholder
                     ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
                 }
                 ZStack {
+                    PullRequestRow.checksPlaceholder
                     ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
                 }
             }

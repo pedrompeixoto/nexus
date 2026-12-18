@@ -73,8 +73,13 @@ struct PullRequestsView: View {
                 Text("Link copied")
             } else if let lastUpdated = model.lastUpdated {
                 TimelineView(.everyMinute) { _ in
-                    Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    if model.isShowingSaved {
+                        Text("Saved list, updated \(lastUpdated, format: .relative(presentation: .named))")
+                    } else {
+                        Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    }
                 }
+                .help(lastUpdated.formatted(date: .abbreviated, time: .shortened))
             }
         }
         .textStyle(.caption)
@@ -84,7 +89,7 @@ struct PullRequestsView: View {
     @ViewBuilder private var content: some View {
         if model.hasLoaded {
             VStack(spacing: 0) {
-                if let error = model.error {
+                if let error = model.error ?? model.statusError {
                     GitHubErrorBanner(error: error, retry: refresh)
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
@@ -163,6 +168,7 @@ struct PullRequestsView: View {
         PullRequestSectionView(
             section: section,
             state: model[section],
+            statuses: model.statuses,
             selection: model.selection,
             listHasFocus: listHasFocus,
             onOpen: { pr in
@@ -267,6 +273,7 @@ private struct PullRequestSectionView: View {
 
     let section: PullRequestSection
     let state: PullRequestsModel.SectionState
+    let statuses: [PullRequest.ID: PullRequestStatus]
     let selection: PullRequest.ID?
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
@@ -324,6 +331,7 @@ private struct PullRequestSectionView: View {
                     divider.opacity(index > 0 ? 1 : 0)
                     PullRequestRow(
                         pullRequest: pr,
+                        status: statuses[pr.id],
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },

@@ -1,6 +1,8 @@
 import Foundation
 
-nonisolated struct PullRequest: Identifiable, Hashable, Sendable {
+/// A row of the list. Its review and CI status load separately, since asking
+/// for them in the search makes it several times slower.
+nonisolated struct PullRequest: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let number: Int
     let title: String
@@ -8,15 +10,18 @@ nonisolated struct PullRequest: Identifiable, Hashable, Sendable {
     let repository: String
     let author: String
     let isDraft: Bool
-    let review: ReviewStatus
-    let checks: CheckStatus
     let updatedAt: Date
 
     /// Without its owner.
     var repositoryName: String { repository.split(separator: "/").last.map(String.init) ?? repository }
 }
 
-nonisolated enum ReviewStatus: Hashable, Sendable, CaseIterable {
+nonisolated struct PullRequestStatus: Hashable, Codable, Sendable {
+    var review: ReviewStatus
+    var checks: CheckStatus
+}
+
+nonisolated enum ReviewStatus: String, Hashable, Codable, Sendable, CaseIterable {
     case approved
     case changesRequested
     case reviewRequired
@@ -44,7 +49,7 @@ nonisolated enum ReviewStatus: Hashable, Sendable, CaseIterable {
     }
 }
 
-nonisolated enum CheckStatus: Hashable, Sendable, CaseIterable {
+nonisolated enum CheckStatus: String, Hashable, Codable, Sendable, CaseIterable {
     case passing
     case failing
     case pending

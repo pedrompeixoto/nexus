@@ -12,6 +12,7 @@ struct NexusApp: App {
             } else {
                 AppShell(
                     navigation: appDelegate.navigation,
+                    pullRequests: appDelegate.pullRequests,
                     dotfiles: appDelegate.dotfiles,
                     agents: appDelegate.agents,
                     agentConnection: appDelegate.agentConnection,

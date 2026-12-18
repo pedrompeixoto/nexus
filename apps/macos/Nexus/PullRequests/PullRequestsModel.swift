@@ -27,18 +27,35 @@ final class PullRequestsModel {
     private(set) var error: GitHubError?
     private(set) var isRefreshing = false
     private(set) var lastUpdated: Date?
+    /// The rows are the ones saved at `lastUpdated`, and no refresh has
+    /// replaced them yet.
+    private(set) var isShowingSaved = false
+    /// Review and CI status, which load after the rows. A row without one
+    /// shows placeholders; a refresh keeps the old one until the new arrives.
+    private(set) var statuses: [PullRequest.ID: PullRequestStatus] = [:]
+    /// Why the last statuses failed to load. Their rows keep placeholders.
+    private(set) var statusError: GitHubError?
     var selection: PullRequest.ID?
     /// Where the list was when its view went away, so going back shows the
     /// same rows. Only the view reads it, when it comes back.
     @ObservationIgnored var place: ScrollPlace.Mark?
 
     private let loader: any PullRequestLoading
+    private let cache: (any PullRequestStoring)?
     private let now: () -> Date
     /// Goes up with each refresh, so a page asked for before it is dropped.
     private var generation = 0
+    /// The account whose pull requests are shown.
+    private var account: String?
 
-    init(loader: any PullRequestLoading = GitHubPullRequestSearch(), now: @escaping () -> Date = Date.init) {
+    /// Without a cache, nothing is saved or shown from a previous launch.
+    init(
+        loader: any PullRequestLoading = GitHubPullRequestSearch(),
+        cache: (any PullRequestStoring)? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
         self.loader = loader
+        self.cache = cache
         self.now = now
     }
 
@@ -66,13 +83,19 @@ final class PullRequestsModel {
         rows.first { $0.id == selection }
     }
 
+    func status(of pullRequest: PullRequest) -> PullRequestStatus? {
+        statuses[pullRequest.id]
+    }
+
     func loadIfNeeded() async {
         guard error == nil, PullRequestSection.allCases.contains(where: { self[$0].isPending }) else { return }
         await refresh()
     }
 
     /// Loads each section again from the top, as far down as it was loaded,
-    /// and only then replaces it, so the rows don't go away meanwhile.
+    /// and only then replaces it, so the rows don't go away meanwhile. The
+    /// first one, and one after the account changes, first shows the list
+    /// saved for the account.
     func refresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -87,10 +110,17 @@ final class PullRequestsModel {
             if self[section].list == nil { states[section]?.pageError = nil }
         }
         if !hasLoaded { error = nil }
+        statusError = nil
+        let generation = generation
         do {
-            let token = try await loader.token()
-            async let mine = reload(.mine, token: token)
-            async let involved = reload(.involved, token: token)
+            // The saved list shows without waiting for the token, since gh can
+            // hang on a keychain prompt.
+            async let credential = loader.token()
+            let account = await loader.login()
+            if account != self.account { switchAccount(to: account) }
+            let token = try await credential
+            async let mine = reload(.mine, token: token, generation: generation)
+            async let involved = reload(.involved, token: token, generation: generation)
             let failures = try await [PullRequestSection.mine: mine, .involved: involved].compactMapValues { $0 }
             // A section without rows shows its own failure, unless none has any.
             error = PullRequestSection.allCases
@@ -98,11 +128,24 @@ final class PullRequestsModel {
                 .compactMap { failures[$0] }
                 .first
             if selection == nil { selectFirst() }
-            if failures.isEmpty { lastUpdated = now() }
+            if failures.isEmpty {
+                lastUpdated = now()
+                isShowingSaved = false
+                let shown = Set(rows.map(\.id))
+                statuses = statuses.filter { shown.contains($0.key) }
+                save()
+            }
         } catch {
             // Nil when the view went away mid-load; keep what we had.
             if let failure = Self.gitHubError(error) { self.error = failure }
         }
+    }
+
+    /// Call when the account may have changed outside Nexus, so the old one's
+    /// rows go without waiting for a refresh.
+    func refreshIfAccountChanged() async {
+        guard account != nil, let login = await loader.login(), login != account else { return }
+        await refresh()
     }
 
     /// Loads the section's next page, or its first if that failed. Also
@@ -114,12 +157,18 @@ final class PullRequestsModel {
         states[section]?.pageError = nil
         do {
             let start = self[section].list?.next ?? PullRequestPageStart()
-            let page = try await loader.page(of: section, from: start, token: loader.token())
+            let account = await loader.login()
+            let token = try await loader.token()
+            guard generation == self.generation else { return }
+            // The page would be another account's, below rows that aren't.
+            guard account == self.account else { return await refresh() }
+            let page = try await loader.page(of: section, from: start, token: token)
             guard generation == self.generation else { return }
             var list = self[section].list
             if list == nil { list = PullRequestList(page) } else { list?.append(page) }
             show(SectionState(list: list), in: section)
             if lastUpdated == nil, PullRequestSection.allCases.allSatisfy({ self[$0].list != nil }) { lastUpdated = now() }
+            await loadStatuses(of: page.pullRequests, token: token, generation: generation)
         } catch {
             guard generation == self.generation else { return }
             states[section]?.isLoadingPage = false
@@ -160,22 +209,73 @@ final class PullRequestsModel {
         return newOrder[min(oldIndex, newOrder.count - 1)]
     }
 
-    /// Returns why it failed, and then keeps the rows from before.
-    private func reload(_ section: PullRequestSection, token: String) async throws -> GitHubError? {
+    /// Returns why it failed, and then keeps the rows from before. Each
+    /// page's statuses load while the next page does, and the rows show
+    /// without waiting for them.
+    private func reload(_ section: PullRequestSection, token: String, generation: Int) async throws -> GitHubError? {
         let old = self[section].list
         do {
-            var list = try await PullRequestList(loader.page(of: section, from: PullRequestPageStart(), token: token))
-            while let next = list.next, !list.reachesEnd(of: old) {
-                list.append(try await loader.page(of: section, from: next, token: token))
+            return try await withThrowingTaskGroup { group in
+                var page = try await loader.page(of: section, from: PullRequestPageStart(), token: token)
+                var list = PullRequestList(page)
+                while true {
+                    let rows = page.pullRequests
+                    group.addTask { await self.loadStatuses(of: rows, token: token, generation: generation) }
+                    guard let next = list.next, !list.reachesEnd(of: old) else { break }
+                    page = try await loader.page(of: section, from: next, token: token)
+                    list.append(page)
+                }
+                show(SectionState(list: list), in: section)
+                try await group.waitForAll()
+                return nil
             }
-            show(SectionState(list: list), in: section)
-            return nil
         } catch {
             guard let failure = Self.gitHubError(error) else { throw error }
             states[section]?.isRefreshing = false
             if old == nil { states[section]?.pageError = failure }
             return failure
         }
+    }
+
+    private func loadStatuses(of pullRequests: [PullRequest], token: String, generation: Int) async {
+        guard !pullRequests.isEmpty else { return }
+        do {
+            // Still right for these pull requests, even after a refresh started.
+            statuses.merge(try await loader.statuses(of: pullRequests.map(\.id), token: token)) { $1 }
+        } catch {
+            guard generation == self.generation, let failure = Self.gitHubError(error) else { return }
+            statusError = failure
+        }
+    }
+
+    /// Another account's rows never show, not even while its own load.
+    private func switchAccount(to login: String?) {
+        account = login
+        for section in PullRequestSection.allCases { states[section] = SectionState(isRefreshing: true) }
+        statuses = [:]
+        selection = nil
+        lastUpdated = nil
+        isShowingSaved = false
+        error = nil
+        if let login { showSaved(for: login) }
+    }
+
+    private func showSaved(for login: String) {
+        guard let saved = cache?.load(for: login) else { return }
+        for (section, list) in saved.lists {
+            states[section] = SectionState(list: list, isRefreshing: self[section].isRefreshing)
+        }
+        statuses = saved.statuses
+        lastUpdated = saved.savedAt
+        isShowingSaved = true
+        if selection == nil { selectFirst() }
+    }
+
+    private func save() {
+        guard let cache, let account else { return }
+        let lists = states.compactMapValues(\.list)
+        guard lists.count == PullRequestSection.allCases.count else { return }
+        cache.save(PullRequestSnapshot(savedAt: lastUpdated ?? now(), lists: lists, statuses: statuses), for: account)
     }
 
     private func show(_ state: SectionState, in section: PullRequestSection) {

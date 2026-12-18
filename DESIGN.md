@@ -396,10 +396,16 @@ useful part, before truncating any of them.
 | Success | `color.success` at `opacity.tint` over `color.surface` | `color.success` |
 | Warning | `color.warning` at `opacity.tint` over `color.surface` | `color.warning` |
 | Error | `color.error` at `opacity.tint` over `color.surface` | `color.error` |
+| Placeholder | `color.surface`, with a `size.border` `color.border` border | `color.text-secondary` |
 
 The tinted fills are opaque: mix the color over `color.surface` and draw the
 result, so a badge looks the same on any background, including a selected
 row.
+
+Use a **placeholder** for a status that's still loading, so it never looks
+like a status that's known to be none. Its icon is an ellipsis, its label names
+the status, such as "CI", and its accessible name says it's loading, such as
+"CI status loading".
 
 Badges show status or counts. They aren't buttons. Keep labels to one or two
 words, such as "Done" or "In review".
@@ -501,6 +507,10 @@ whole list can take more than a second to load.
   widest trailing content it can have, so a row that loads later fits its
   card.
 - Never show a total that's known to be wrong.
+- Don't make rows wait for their slowest part. Load a status that takes longer
+  than its row separately, with a [placeholder badge](#badge) until it arrives.
+- A list may show the rows saved from the last launch while it loads. Say that
+  they're saved, and how old they are, until the fresh rows replace them.
 
 ### Settings
 

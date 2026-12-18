@@ -199,6 +199,19 @@ they stop at 1,000 results. Involved is one search with `OR`, which needs the
 
 ⌘R loads each section again as far down as it was, then replaces it.
 
+Review and CI status make the search several times slower, so they load in a
+second request per page (`nodes(ids:)`). Until it arrives, a row shows
+placeholder badges, or its old status after a refresh.
+
+Nexus loads the list at launch. It saves the first page of each section, with
+statuses, in `~/Library/Application Support/Nexus/PullRequests/`, one file per
+GitHub account and never with the token. At the next launch that list shows at
+once, marked "Saved list" with its age, until the fresh one replaces it. The
+account is `gh`'s active one (`gh config get user`). Nexus checks it on each
+load and when it becomes the active app, and drops the old account's rows if it
+changed. With `GH_TOKEN` or `GITHUB_TOKEN` set, it can't tell the account and
+saves nothing.
+
 ## GitHub sign-in
 
 Nexus signs in to GitHub with the [GitHub CLI](https://cli.github.com)'s
