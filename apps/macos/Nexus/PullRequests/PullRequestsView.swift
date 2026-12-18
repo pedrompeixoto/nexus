@@ -111,9 +111,12 @@ struct PullRequestsView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    section(.mine, proxy: proxy)
-                    section(.involved, proxy: proxy)
+                VStack(alignment: .leading, spacing: 0) {
+                    PullRequestRowsMinWidth()
+                    VStack(alignment: .leading, spacing: Spacing.xl) {
+                        section(.mine, proxy: proxy)
+                        section(.involved, proxy: proxy)
+                    }
                 }
                 .padding(Spacing.xxl)
                 .coordinateSpace(.named(PullRequestSectionView.listSpace))

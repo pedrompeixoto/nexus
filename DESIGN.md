@@ -497,6 +497,9 @@ whole list can take more than a second to load.
   screen in place, as when a page row above them shrinks again or goes.
 - Only lay out the rows near the view, so a long list loads a page as fast
   as a short one.
+- Keep the list, and so the window, at least as wide as a row with the
+  widest trailing content it can have, so a row that loads later fits its
+  card.
 - Never show a total that's known to be wrong.
 
 ### Settings

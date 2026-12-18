@@ -94,7 +94,7 @@ struct PullRequestRow: View {
     private var badges: some View {
         HStack(spacing: Spacing.xs) {
             if pullRequest.isDraft {
-                Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
+                Self.draftBadge
             }
             reviewBadge
             checksBadge
@@ -102,8 +102,13 @@ struct PullRequestRow: View {
         .fixedSize()
     }
 
-    private var reviewBadge: Badge {
-        switch pullRequest.review {
+    private var reviewBadge: Badge { Self.badge(for: pullRequest.review) }
+    private var checksBadge: Badge { Self.badge(for: pullRequest.checks) }
+
+    fileprivate static let draftBadge = Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
+
+    fileprivate static func badge(for review: ReviewStatus) -> Badge {
+        switch review {
         case .approved:
             Badge(label: "Approved", variant: .success, systemImage: "checkmark.circle")
         case .changesRequested:
@@ -115,8 +120,8 @@ struct PullRequestRow: View {
         }
     }
 
-    private var checksBadge: Badge {
-        switch pullRequest.checks {
+    fileprivate static func badge(for checks: CheckStatus) -> Badge {
+        switch checks {
         case .passing:
             Badge(label: "CI passing", variant: .success, systemImage: "checkmark")
         case .failing:
@@ -126,6 +131,34 @@ struct PullRequestRow: View {
         case .none:
             Badge(label: "No CI", variant: .neutral, systemImage: "minus")
         }
+    }
+}
+
+/// Takes no height, and the width of the narrowest row with the widest badges.
+/// A lazy stack doesn't ask its rows how narrow they can get, so without this
+/// the list, and the window, could get narrower than a row, and the row would
+/// overflow its card.
+struct PullRequestRowsMinWidth: View {
+    var body: some View {
+        PullRequestRowLayout {
+            Color.clear.frame(width: Size.icon, height: 0)
+            Color.clear.frame(width: 0, height: 0)
+            Color.clear.frame(width: 0, height: 0)
+            HStack(spacing: Spacing.xs) {
+                PullRequestRow.draftBadge
+                ZStack {
+                    ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                }
+                ZStack {
+                    ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                }
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(height: 0)
+        .hidden()
+        .accessibilityHidden(true)
     }
 }
 
