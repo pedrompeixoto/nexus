@@ -125,8 +125,8 @@ struct PullRequestsView: View {
             } action: { _, visible in
                 place.visible = visible
             }
-            .onChange(of: rowsBySection) { old, new in
-                if let offset = place.rowsWillChange(from: old, to: new) { scrollPosition.scrollTo(y: offset) }
+            .onChange(of: sections) { old, new in
+                if let offset = place.sectionsWillChange(from: old, to: new) { scrollPosition.scrollTo(y: offset) }
             }
             .focusable()
             .focused($listFocused)
@@ -136,8 +136,18 @@ struct PullRequestsView: View {
         }
     }
 
-    private var rowsBySection: ScrollPlace.Rows {
-        Dictionary(uniqueKeysWithValues: PullRequestSection.allCases.map { ($0, model[$0].rows) })
+    private var sections: ScrollPlace.Sections {
+        Dictionary(uniqueKeysWithValues: PullRequestSection.allCases.map { section in
+            let state = model[section]
+            let pageRow: ScrollPlace.Section.PageRow? = if !state.needsPage {
+                nil
+            } else if let error = state.pageError {
+                .failed(error)
+            } else {
+                .loading
+            }
+            return (section, ScrollPlace.Section(rows: state.rows, pageRow: pageRow))
+        })
     }
 
     private func section(_ section: PullRequestSection, proxy: ScrollViewProxy) -> some View {
@@ -154,6 +164,7 @@ struct PullRequestsView: View {
             onCopy: copyLink,
             onLoadPage: { loadPage(of: section) },
             onPageRowMoved: { old, new in
+                place.pageRowMoved(of: section, to: new)
                 // An error is taller than the progress it replaces. If all of
                 // that was on screen, show all of the error.
                 if new.height > old.height, place.shows(old) { proxy.scrollTo(pageRowID(of: section)) }

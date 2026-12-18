@@ -493,7 +493,8 @@ whole list can take more than a second to load.
 - A refresh loads as far down as before and then replaces the rows, so the
   selection and the place are kept.
 - A failed page is taller than the page row. If all of the page row was in
-  view, scroll until the failed page is too. Otherwise scroll nothing.
+  view, scroll until the failed page is too. Otherwise keep the rows on
+  screen in place, as when a page row above them shrinks again or goes.
 - Only lay out the rows near the view, so a long list loads a page as fast
   as a short one.
 - Never show a total that's known to be wrong.
