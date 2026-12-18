@@ -84,6 +84,23 @@ struct GitHubErrorBanner: View {
     let retry: () -> Void
 
     var body: some View {
+        GitHubErrorSummary(error: error, retryShortcut: "⌘R", retry: retry)
+            .padding(Spacing.lg)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.lg)
+                    .fill(Color.surface)
+                    .strokeBorder(Color.border, lineWidth: Size.border)
+            }
+    }
+}
+
+private struct GitHubErrorSummary: View {
+    let error: GitHubError
+    /// Only when the shortcut does the same as the button.
+    var retryShortcut: String?
+    let retry: () -> Void
+
+    var body: some View {
         let presentation = GitHubErrorPresentation(error)
         HStack(alignment: .center, spacing: Spacing.md) {
             Image(systemName: presentation.systemImage)
@@ -102,15 +119,46 @@ struct GitHubErrorBanner: View {
             if presentation.showsLoginCommand {
                 CopyButton(text: GitHubErrorPresentation.loginCommand, label: "Copy gh auth login", variant: .secondary)
             }
-            RetryButton(variant: .secondary, action: retry)
-        }
-        .padding(Spacing.lg)
-        .background {
-            RoundedRectangle(cornerRadius: Radius.lg)
-                .fill(Color.surface)
-                .strokeBorder(Color.border, lineWidth: Size.border)
+            RetryButton(shortcut: retryShortcut, variant: .secondary, action: retry)
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The last row of a section with more to load: progress, or why the page
+/// failed. Coming into view loads the page.
+struct PullRequestPageRow: View {
+    let state: PullRequestsModel.SectionState
+    let load: () -> Void
+
+    @State private var isVisible = false
+
+    var body: some View {
+        content
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+            .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
+            .onChange(of: isVisible && !state.isRefreshing && !state.isLoadingPage && state.pageError == nil) { _, shouldLoad in
+                if shouldLoad { load() }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let error = state.pageError {
+            GitHubErrorSummary(error: error, retry: load)
+                .disabled(state.isRefreshing)
+        } else {
+            HStack(spacing: Spacing.md) {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: Size.icon, height: Size.icon)
+                Text(state.list == nil ? "Loading pull requests…" : "Loading more pull requests…")
+                    .textStyle(.caption)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -172,6 +220,7 @@ private struct CommandChip: View {
 
 private struct RetryButton: View {
     var title = "Retry"
+    var shortcut: String? = "⌘R"
     let variant: NexusButtonStyle.Variant
     let action: () -> Void
 
@@ -179,11 +228,12 @@ private struct RetryButton: View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
                 Text(title)
-                ShortcutHint("⌘R", onAccent: variant == .primary)
+                if let shortcut { ShortcutHint(shortcut, onAccent: variant == .primary) }
             }
         }
         .buttonStyle(.nexus(variant))
-        .help("\(title) (⌘R)")
+        .listButton(action: action)
+        .help(shortcut.map { "\(title) (\($0))" } ?? title)
     }
 }
 
@@ -194,17 +244,20 @@ private struct CopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            copied = true
-            Task {
-                try? await Task.sleep(for: .seconds(2))
-                copied = false
-            }
-        } label: {
+        Button(action: copy) {
             Label(copied ? "Copied" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(.nexus(variant))
+        .listButton(action: copy)
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }

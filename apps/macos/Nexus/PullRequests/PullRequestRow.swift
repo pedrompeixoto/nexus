@@ -9,22 +9,19 @@ struct PullRequestRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: Spacing.md) {
+            PullRequestRowLayout {
                 Image(systemName: pullRequest.systemImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: Size.icon, height: Size.icon)
                     .foregroundStyle(Color.textSecondary)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(pullRequest.title)
-                        .textStyle(.body)
-                        .foregroundStyle(Color.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    subtitle
-                }
-                Spacer(minLength: Spacing.sm)
+                Text(pullRequest.title)
+                    .textStyle(.body)
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                subtitle
                 badges
             }
             .padding(.horizontal, Spacing.md)
@@ -97,7 +94,7 @@ struct PullRequestRow: View {
     private var badges: some View {
         HStack(spacing: Spacing.xs) {
             if pullRequest.isDraft {
-                Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
+                Self.draftBadge
             }
             reviewBadge
             checksBadge
@@ -105,8 +102,13 @@ struct PullRequestRow: View {
         .fixedSize()
     }
 
-    private var reviewBadge: Badge {
-        switch pullRequest.review {
+    private var reviewBadge: Badge { Self.badge(for: pullRequest.review) }
+    private var checksBadge: Badge { Self.badge(for: pullRequest.checks) }
+
+    fileprivate static let draftBadge = Badge(label: "Draft", variant: .neutral, systemImage: "pencil")
+
+    fileprivate static func badge(for review: ReviewStatus) -> Badge {
+        switch review {
         case .approved:
             Badge(label: "Approved", variant: .success, systemImage: "checkmark.circle")
         case .changesRequested:
@@ -118,8 +120,8 @@ struct PullRequestRow: View {
         }
     }
 
-    private var checksBadge: Badge {
-        switch pullRequest.checks {
+    fileprivate static func badge(for checks: CheckStatus) -> Badge {
+        switch checks {
         case .passing:
             Badge(label: "CI passing", variant: .success, systemImage: "checkmark")
         case .failing:
@@ -130,6 +132,87 @@ struct PullRequestRow: View {
             Badge(label: "No CI", variant: .neutral, systemImage: "minus")
         }
     }
+}
+
+/// Takes no height, and the width of the narrowest row with the widest badges.
+/// A lazy stack doesn't ask its rows how narrow they can get, so without this
+/// the list, and the window, could get narrower than a row, and the row would
+/// overflow its card.
+struct PullRequestRowsMinWidth: View {
+    var body: some View {
+        PullRequestRowLayout {
+            Color.clear.frame(width: Size.icon, height: 0)
+            Color.clear.frame(width: 0, height: 0)
+            Color.clear.frame(width: 0, height: 0)
+            HStack(spacing: Spacing.xs) {
+                PullRequestRow.draftBadge
+                ZStack {
+                    ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                }
+                ZStack {
+                    ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0) }
+                }
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(height: 0)
+        .hidden()
+        .accessibilityHidden(true)
+    }
+}
+
+/// An icon, a title over a subtitle, and badges at the trailing edge.
+///
+/// Stacks would do, but they measure their children at several widths, and
+/// each stack around them multiplies that. With `ViewThatFits` in the subtitle,
+/// one row then took 30 ms. This measures each part once, and answers the
+/// stacks around it from that.
+private struct PullRequestRowLayout: Layout {
+    struct Cache {
+        let icon, title, subtitle, badges: CGSize
+
+        var textHeight: CGFloat { title.height + subtitle.height }
+    }
+
+    private static let badgesGap = Spacing.md + Spacing.sm + Spacing.md
+
+    func makeCache(subviews: Subviews) -> Cache {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return Cache(icon: sizes[0], title: sizes[1], subtitle: sizes[2], badges: sizes[3])
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let minWidth = cache.icon.width + Spacing.md + Self.badgesGap + cache.badges.width
+        let idealWidth = minWidth + max(cache.title.width, cache.subtitle.width)
+        return CGSize(
+            width: max(minWidth, proposal.width ?? idealWidth),
+            height: max(cache.icon.height, cache.textHeight, cache.badges.height)
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[3].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+
+        let x = bounds.minX + cache.icon.width + Spacing.md
+        let width = max(0, bounds.maxX - cache.badges.width - Self.badgesGap - x)
+        let top = bounds.midY - cache.textHeight / 2
+        subviews[1].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(width: width, height: cache.title.height))
+        subviews[2].place(
+            at: CGPoint(x: x, y: top + cache.title.height),
+            proposal: ProposedViewSize(width: width, height: cache.subtitle.height)
+        )
+    }
+
+    // Asking the parts for their alignment would measure them again.
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
 }
 
 /// The focus ring sits just inside the row, since rows reach the edges of

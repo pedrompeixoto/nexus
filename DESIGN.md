@@ -470,6 +470,38 @@ anywhere, or with : when no text field has focus.
   in one press, without first leaving the query field.
 - Every action in the app is in the palette, with its shortcut shown.
 
+### Paged list
+
+A list that loads more as it's read, such as pull requests. Use it when the
+whole list can take more than a second to load.
+
+| Part | Spec |
+| --- | --- |
+| Count | A neutral [badge](#badge) in `font.style.code` after the list's heading: `25 of 216` while there's more to load, `216` once everything is loaded |
+| Page row | The last row while there's more to load: the platform's small progress indicator in place of the leading icon, and `font.style.caption` `color.text-secondary` text, such as "Loading more pull requests…" |
+| Failed page | The same row with an icon in `color.error`, what happened and a secondary "Retry" button for that page. The button has no shortcut hint, because ⌘R refreshes the whole list; the command palette has the same action. The loaded rows stay |
+
+- Show the first page as soon as it arrives. Lists on the same screen load
+  and fail separately.
+- Load the next page when the page row comes into view, or when the selection
+  gets within 5 rows of it. Moving down at the last loaded row waits for the
+  page, and moves on to the next list if the page failed.
+- The list's focus ring is on the selected row. When a button in the list has
+  focus, the ring is on that button only, and ↵ runs it.
+- Rows on screen stay where they are when others load, or refresh, above
+  them. At the top of the list, new rows come into view instead.
+- A refresh loads as far down as before and then replaces the rows, so the
+  selection and the place are kept.
+- A failed page is taller than the page row. If all of the page row was in
+  view, scroll until the failed page is too. Otherwise keep the rows on
+  screen in place, as when a page row above them shrinks again or goes.
+- Only lay out the rows near the view, so a long list loads a page as fast
+  as a short one.
+- Keep the list, and so the window, at least as wide as a row with the
+  widest trailing content it can have, so a row that loads later fits its
+  card.
+- Never show a total that's known to be wrong.
+
 ### Settings
 
 One window for every setting, opened with ⌘, from anywhere. Changes apply

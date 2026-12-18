@@ -186,6 +186,12 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .settings-window .headline + .card + .headline { margin-top: var(--space-xl); }
 .status { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .status.warning { color: var(--color-warning); }
+.status.error { color: var(--color-error); }
+.stack { display: grid; gap: var(--space-md); }
+.spinner { width: var(--size-icon); height: var(--size-icon); border: calc(var(--size-border) * 2) solid var(--color-border);
+  border-top-color: var(--color-text-secondary); border-radius: var(--radius-full); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 .settings-window .preview { flex-direction: column; align-items: stretch; }
 .settings-window .preview .trailing { justify-content: flex-end; }
 .segmented { display: inline-flex; height: var(--size-control); border: var(--size-border) solid var(--color-border-strong);
@@ -472,7 +478,7 @@ const SECTIONS = [
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
     ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
-  ['Patterns', [['command-palette', 'Command palette'], ['settings', 'Settings']]],
+  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
@@ -663,6 +669,19 @@ function render() {
   <section id="command-palette">${sectionHead('command-palette', 'Command palette')}
     <div class="card flex"><button class="btn secondary" id="open-palette-2">${icon('search')}Open the palette${kbd('⌘K')}</button>
       <span class="caption secondary-text">It finds every section and token on this page.</span></div></section>
+
+  <section id="paged-list">${sectionHead('paged-list', 'Paged list')}
+    <div class="stack">
+      ${[
+        `<span class="spinner"></span><div class="text"><span class="caption secondary-text">Loading more issues…</span></div>`,
+        `<span class="status error">${icon('warning')}</span><div class="text"><span>Can't reach GitHub</span><span class="caption secondary-text">Check your connection, then retry.</span></div>
+          <div class="trailing"><button class="btn secondary">Retry</button></div>`,
+      ].map((page) => `<div class="card list-card"><div class="headline">My issues <span class="badge neutral mono">2 of 216</span></div>
+        ${[['Create a lightweight design system', 'PER-99'], ['Set up the macOS app project', 'PER-98']].map(([title, id]) => `
+        <div class="row has-icon">${icon('issue')}<div class="text"><span>${title}</span><span class="caption secondary-text mono">${id}</span></div></div>`).join('')}
+        <div class="row has-icon">${page}</div></div>`).join('')}
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last row loads the next page when it comes into view, or says why it couldn't.</p></section>
 
   <section id="settings">${sectionHead('settings', 'Settings')}
     <div class="settings-window" role="group" aria-label="Example settings window">

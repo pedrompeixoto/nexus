@@ -297,9 +297,7 @@ struct CommandPaletteTests {
     }
 
     @Test func pullRequestsAreFoundFromAnyScreenBeforeTheirViewAppears() async {
-        let pullRequestsModel = PullRequestsModel(loader: FakeLoader([
-            .success(PullRequestLoad(sections: PullRequestSections(mine: pullRequests, involved: [], reviewRequested: []))),
-        ]))
+        let pullRequestsModel = PullRequestsModel(loader: FakeLoader(mine: pullRequests))
         await pullRequestsModel.refresh()
         let registry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
         let log = Log()

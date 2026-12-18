@@ -66,111 +66,98 @@ struct PullRequestDecodingTests {
 }
 
 struct GitHubPullRequestSearchTests {
-    @Test func loadsAllThreeSearchesWithOneToken() async throws {
-        let transport = FakeTransport { request in
-            let (query, _) = searchVariables(of: request)
-            let nodes: [String] = switch query {
-            case GitHubPullRequestSearch.mineQuery: [prNode(id: "mine")]
-            case GitHubPullRequestSearch.involvedQuery: [prNode(id: "shared", updatedAt: "2026-12-01T00:00:00Z")]
-            case GitHubPullRequestSearch.reviewRequestedQuery:
-                [prNode(id: "shared", updatedAt: "2026-12-01T00:00:00Z"), prNode(id: "requested", updatedAt: "2026-12-02T00:00:00Z")]
-            default: []
-            }
-            return (Data(searchPage(nodes: nodes).utf8), 200)
-        }
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
-
-        let load = try await search.load()
-        let sections = load.sections
-
-        #expect(load.partialErrors.isEmpty)
-        #expect(sections.mine.map(\.id) == ["mine"])
-        #expect(sections.involved.map(\.id) == ["requested", "shared"])
-        #expect(transport.recordedRequests.count == 3)
-        #expect(transport.recordedRequests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "bearer test-token" })
+    private func search(_ transport: FakeTransport) -> GitHubPullRequestSearch {
+        GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
     }
 
-    @Test func followsPages() async throws {
-        let transport = FakeTransport { request in
-            let (_, after) = searchVariables(of: request)
-            let page = after == nil
-                ? searchPage(nodes: [prNode(id: "p1")], hasNextPage: true, endCursor: "CURSOR")
-                : searchPage(nodes: [prNode(id: "p2")])
-            return (Data(page.utf8), 200)
-        }
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
+    @Test func sectionsAskForNewestFirstAndCannotOverlap() {
+        #expect(GitHubPullRequestSearch.query(for: .mine) == "is:pr is:open author:@me sort:updated-desc")
+        #expect(GitHubPullRequestSearch.query(for: .involved)
+            == "is:pr is:open -author:@me (involves:@me OR review-requested:@me) sort:updated-desc")
+        #expect(GitHubPullRequestSearch.query(for: .mine, updatedBy: date("2026-12-10T08:30:00Z"))
+            == "is:pr is:open author:@me updated:<=2026-12-10T08:30:00Z sort:updated-desc")
+    }
 
-        let results = try await search.search("is:pr", token: "t")
+    /// The other search types find nothing for a query with OR.
+    @Test func usesTheSearchTypeThatUnderstandsOR() {
+        #expect(GitHubPullRequestSearch.graphQL.contains("type: ISSUE_ADVANCED"))
+    }
 
-        #expect(results.pullRequests.map(\.id) == ["p1", "p2"])
-        #expect(transport.recordedRequests.map { searchVariables(of: $0).after } == [nil, "CURSOR"])
+    @Test func loadsOnePageAndWhereTheNextStarts() async throws {
+        let transport = FakeTransport(json: searchPage(
+            nodes: [prNode(id: "p1", updatedAt: "2026-12-10T08:30:00Z"), prNode(id: "p2", updatedAt: "2026-12-09T08:30:00Z")],
+            count: 60, hasNextPage: true, endCursor: "CURSOR"
+        ))
+
+        let page = try await search(transport).page(of: .mine, from: PullRequestPageStart(), token: "t")
+
+        #expect(page.pullRequests.map(\.id) == ["p1", "p2"])
+        #expect(page.matchCount == 60)
+        #expect(page.next == PullRequestPageStart(updatedBy: date("2026-12-09T08:30:00Z")))
+        #expect(transport.recordedRequests.map(pageSize) == [25])
+        #expect(transport.recordedRequests[0].value(forHTTPHeaderField: "Authorization") == "bearer t")
+    }
+
+    @Test func startsAPageAtItsUpdateTimeAndCursor() async throws {
+        let transport = FakeTransport(json: searchPage(nodes: [prNode(id: "p3")]))
+        let start = PullRequestPageStart(updatedBy: date("2026-12-09T08:30:00Z"), cursor: "CURSOR", size: 12)
+
+        let page = try await search(transport).page(of: .involved, from: start, token: "t")
+
+        #expect(page.next == nil)
+        let request = transport.recordedRequests[0]
+        #expect(searchVariables(of: request).query == GitHubPullRequestSearch.query(for: .involved, updatedBy: start.updatedBy))
+        #expect(searchVariables(of: request).after == "CURSOR")
+        #expect(pageSize(of: request) == 12)
+    }
+
+    @Test(arguments: [[prNode(id: "p1", updatedAt: "2026-12-09T08:30:00Z")], ["null"]])
+    func aPageThatGetsNoOlderFollowsGitHubsCursor(nodes: [String]) async throws {
+        let transport = FakeTransport(json: searchPage(nodes: nodes, hasNextPage: true, endCursor: "CURSOR"))
+        let start = PullRequestPageStart(updatedBy: date("2026-12-09T08:30:00Z"))
+
+        let page = try await search(transport).page(of: .mine, from: start, token: "t")
+
+        #expect(page.next == PullRequestPageStart(updatedBy: start.updatedBy, cursor: "CURSOR"))
     }
 
     @Test func asksForSmallerPagesWhenGitHubTimesOut() async throws {
         let transport = FakeTransport { request in
             if pageSize(of: request) > 12 { return (Data("<html>502 Bad Gateway</html>".utf8), 502) }
-            let page = searchVariables(of: request).after == nil
-                ? searchPage(nodes: [prNode(id: "p1")], hasNextPage: true, endCursor: "CURSOR")
-                : searchPage(nodes: [prNode(id: "p2")])
-            return (Data(page.utf8), 200)
+            return (Data(searchPage(nodes: [prNode(id: "p1")], hasNextPage: true, endCursor: "CURSOR").utf8), 200)
         }
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
+        let search = search(transport)
 
-        let results = try await search.search("is:pr", token: "t")
+        let first = try await search.page(of: .mine, from: PullRequestPageStart(), token: "t")
+        let next = try #require(first.next)
+        _ = try await search.page(of: .mine, from: next, token: "t")
 
-        #expect(results.pullRequests.map(\.id) == ["p1", "p2"])
+        #expect(first.pullRequests.map(\.id) == ["p1"])
+        // The next page doesn't wait for another timeout.
         #expect(transport.recordedRequests.map(pageSize) == [25, 12, 12])
-        #expect(transport.recordedRequests.map { searchVariables(of: $0).after } == [nil, nil, "CURSOR"])
     }
 
     @Test(arguments: [502, 503, 504])
     func givesUpWhenTheSmallestPageFails(status: Int) async {
         let transport = FakeTransport(status: status, json: "<html></html>")
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
-
-        await #expect(throws: GitHubError.unavailable(status: status)) { try await search.search("is:pr", token: "t") }
+        await #expect(throws: GitHubError.unavailable(status: status)) {
+            try await search(transport).page(of: .mine, from: PullRequestPageStart(), token: "t")
+        }
         #expect(transport.recordedRequests.map(pageSize) == [25, 12, 6, 5])
     }
 
-    @Test func stopsAtGitHubsResultLimit() async throws {
-        let transport = FakeTransport(json: searchPage(nodes: [], hasNextPage: true, endCursor: "CURSOR"))
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
-
-        _ = try await search.search("is:pr", token: "t")
-
-        #expect(transport.recordedRequests.count == 40)
-    }
-
-    @Test func keepsPartialErrorsFromEverySearchWithoutDuplicates() async throws {
-        let transport = FakeTransport { request in
-            let (query, _) = searchVariables(of: request)
-            let saml = #""errors":[{"message":"Resource protected by SAML"}]"#
-            let body: String = switch query {
-            case GitHubPullRequestSearch.mineQuery:
-                #"{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}},"# + saml + "}"
-            case GitHubPullRequestSearch.involvedQuery:
-                #"{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}},"#
-                    + #""errors":[{"message":"Resource protected by SAML"},{"message":"Other"}]}"#
-            default:
-                searchPage(nodes: [prNode(id: "ok")])
-            }
-            return (Data(body.utf8), 200)
-        }
-        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
-
-        let load = try await search.load()
-
-        #expect(load.partialErrors == ["Resource protected by SAML", "Other"])
-        #expect(load.sections.involved.map(\.id) == ["ok"])
+    @Test func keepsPartialErrors() async throws {
+        let transport = FakeTransport(json: """
+            {"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}},
+            "errors":[{"message":"Resource protected by SAML"}]}
+            """)
+        let page = try await search(transport).page(of: .mine, from: PullRequestPageStart(), token: "t")
+        #expect(page.partialErrors == ["Resource protected by SAML"])
+        #expect(page.pullRequests.isEmpty)
     }
 
     @Test func passesOnTokenErrors() async {
-        let transport = FakeTransport(json: searchPage(nodes: []))
-        let search = GitHubPullRequestSearch(
-            tokenProvider: FakeTokenProvider(result: .failure(.notLoggedIn)),
-            client: GitHubClient(transport: transport)
-        )
-        await #expect(throws: GitHubError.notLoggedIn) { try await search.load() }
-        #expect(transport.recordedRequests.isEmpty)
+        let search = GitHubPullRequestSearch(tokenProvider: FakeTokenProvider(result: .failure(.notLoggedIn)))
+        await #expect(throws: GitHubError.notLoggedIn) { try await search.token() }
     }
 }

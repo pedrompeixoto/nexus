@@ -16,7 +16,7 @@ nonisolated struct PullRequest: Identifiable, Hashable, Sendable {
     var repositoryName: String { repository.split(separator: "/").last.map(String.init) ?? repository }
 }
 
-nonisolated enum ReviewStatus: Hashable, Sendable {
+nonisolated enum ReviewStatus: Hashable, Sendable, CaseIterable {
     case approved
     case changesRequested
     case reviewRequired
@@ -44,7 +44,7 @@ nonisolated enum ReviewStatus: Hashable, Sendable {
     }
 }
 
-nonisolated enum CheckStatus: Hashable, Sendable {
+nonisolated enum CheckStatus: Hashable, Sendable, CaseIterable {
     case passing
     case failing
     case pending

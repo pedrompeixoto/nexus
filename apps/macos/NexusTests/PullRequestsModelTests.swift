@@ -4,121 +4,336 @@ import Testing
 
 @MainActor
 struct PullRequestsModelTests {
-    private func sections(_ ids: [String], partialErrors: [String] = []) -> PullRequestLoad {
-        PullRequestLoad(
-            sections: PullRequestSections(
-                mine: ids.enumerated().map { makePullRequest($0.element, updated: TimeInterval(100 - $0.offset)) },
-                involved: [],
-                reviewRequested: []
-            ),
-            partialErrors: partialErrors
-        )
+    private let offline = GitHubError.network("offline")
+
+    private func ids(_ model: PullRequestsModel, _ section: PullRequestSection) -> [String] {
+        model[section].rows.map(\.id)
     }
 
-    @Test func firstLoadSelectsTheFirstRow() async {
-        let model = PullRequestsModel(loader: FakeLoader([.success(sections(["a", "b"]))]))
+    private func wait(_ condition: () -> Bool) async throws {
+        for _ in 0 ..< 2000 where !condition() { try await Task.sleep(for: .milliseconds(1)) }
+        try #require(condition())
+    }
+
+    // MARK: First load
+
+    @Test func firstLoadShowsOnePageOfEachSection() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 60))
+        let model = PullRequestsModel(loader: loader)
         await model.loadIfNeeded()
-        #expect(model.rows.map(\.id) == ["a", "b"])
-        #expect(model.selection == "a")
+        #expect(ids(model, .mine) == ["m0", "m1", "m2"])
+        #expect(model[.involved].rows.count == 25)
+        #expect(model[.mine].list?.countLabel == "3")
+        #expect(model[.involved].list?.countLabel == "25 of 60")
+        #expect(loader.requests.count == 2)
+        #expect(model.selection == "m0")
         #expect(model.error == nil)
         #expect(model.lastUpdated != nil)
-        #expect(!model.isLoading)
+        #expect(!model.isRefreshing)
     }
 
-    @Test func refreshKeepsTheSelection() async {
-        let model = PullRequestsModel(loader: FakeLoader([.success(sections(["a", "b", "c"])), .success(sections(["x", "a", "b", "c"]))]))
-        await model.refresh()
-        model.selection = "b"
-        await model.refresh()
-        #expect(model.selection == "b")
+    @Test func aSectionShowsWithoutWaitingForTheOther() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 1), involved: makePullRequests("i", 1))
+        loader.hold(.mine)
+        let model = PullRequestsModel(loader: loader)
+        let load = Task { await model.loadIfNeeded() }
+        try await wait { model[.involved].list != nil }
+        #expect(model.hasLoaded)
+        #expect(!model.isEmpty)
+        // Mine goes above, so its first row is the one to select.
+        #expect(model.selection == nil)
+        loader.release(.mine)
+        await load.value
+        #expect(model.rows.map(\.id) == ["m0", "i0"])
+        #expect(model.selection == "m0")
     }
 
-    @Test func failedRefreshKeepsTheOldRowsAndShowsTheError() async {
-        let model = PullRequestsModel(loader: FakeLoader([.success(sections(["a"])), .failure(.network("offline"))]))
-        await model.refresh()
-        await model.refresh()
-        #expect(model.rows.map(\.id) == ["a"])
-        #expect(model.error == .network("offline"))
+    @Test func aSectionPagesWithoutWaitingForTheOther() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 60), involved: makePullRequests("i", 1))
+        loader.hold(.involved)
+        let model = PullRequestsModel(loader: loader)
+        let load = Task { await model.loadIfNeeded() }
+        try await wait { model[.mine].list != nil }
+        await model.loadPage(of: .mine)
+        #expect(model[.mine].rows.count == 49)
+        loader.release(.involved)
+        await load.value
+        #expect(model[.mine].rows.count == 49)
+        #expect(model[.involved].rows.count == 1)
     }
 
     @Test func firstLoadFailureHasNoRows() async {
-        let model = PullRequestsModel(loader: FakeLoader([.failure(.ghNotInstalled)]))
+        let loader = FakeLoader()
+        loader.failToken(with: GitHubError.ghNotInstalled)
+        let model = PullRequestsModel(loader: loader)
         await model.loadIfNeeded()
-        #expect(model.sections == nil)
+        #expect(!model.hasLoaded)
         #expect(model.error == .ghNotInstalled)
         await model.loadIfNeeded()
         #expect(model.error == .ghNotInstalled)
-    }
-
-    @Test func successfulRefreshClearsTheError() async {
-        let model = PullRequestsModel(loader: FakeLoader([.failure(.notLoggedIn), .success(sections([]))]))
-        await model.refresh()
+        loader.failToken(with: nil)
         await model.refresh()
         #expect(model.error == nil)
-        #expect(model.sections?.isEmpty == true)
+        #expect(model.isEmpty)
         #expect(model.selection == nil)
     }
 
-    @Test func partialErrorsShowUntilALoadWithoutThem() async {
-        let model = PullRequestsModel(loader: FakeLoader([
-            .success(sections(["a"], partialErrors: ["SAML"])),
-            .failure(.network("offline")),
-            .success(sections(["a"])),
-        ]))
+    @Test func bothFirstPagesFailingIsOneError() async {
+        let loader = FakeLoader()
+        loader.fail(.mine, with: offline)
+        loader.fail(.involved, with: offline)
+        let model = PullRequestsModel(loader: loader)
+        await model.loadIfNeeded()
+        #expect(!model.hasLoaded)
+        #expect(model.error == offline)
+    }
+
+    @Test(arguments: PullRequestSection.allCases)
+    func oneFirstPageFailingKeepsTheOtherAndRetries(failing: PullRequestSection) async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 1), involved: makePullRequests("i", 1))
+        loader.fail(failing, with: offline)
+        let model = PullRequestsModel(loader: loader)
+        await model.loadIfNeeded()
+        #expect(model.error == nil)
+        #expect(model[failing].pageError == offline)
+        #expect(model.rows.count == 1)
+        #expect(model.selection == model.rows.first?.id)
+        #expect(model.lastUpdated == nil)
+
+        loader.fail(failing, with: nil)
+        await model.loadPage(of: failing)
+        #expect(model[failing].pageError == nil)
+        #expect(model.rows.map(\.id) == ["m0", "i0"])
+        #expect(model.lastUpdated != nil)
+    }
+
+    @Test(arguments: [CancellationError() as any Error, URLError(.cancelled)])
+    func cancelledFirstLoadLoadsAgainNextTime(cancellation: any Error) async {
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        loader.fail(.involved, with: cancellation)
+        let model = PullRequestsModel(loader: loader)
+        await model.loadIfNeeded()
+        #expect(model.error == nil)
+        #expect(model[.involved].list == nil)
+
+        loader.fail(.involved, with: nil)
+        await model.loadIfNeeded()
+        #expect(model[.involved].list != nil)
+        #expect(model.rows.map(\.id) == ["m0"])
+    }
+
+    // MARK: Pages
+
+    @Test func sectionsPageSeparatelyUntilNothingIsLeft() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30), involved: makePullRequests("i", 60))
+        let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        #expect(model.partialErrors == ["SAML"])
-        #expect(model.rows.map(\.id) == ["a"])
+        for _ in 0 ..< 5 { await model.loadPage(of: .involved) }
+        #expect(ids(model, .involved) == (0 ..< 60).map { "i\($0)" })
+        #expect(model[.involved].list?.countLabel == "60")
+        #expect(model[.mine].list?.countLabel == "25 of 30")
+        #expect(loader.requestCount(.mine) == 1)
+        #expect(loader.requestCount(.involved) == 3)
+    }
+
+    @Test func changesBetweenPagesNeitherSkipNorRepeatARow() async {
+        let all = makePullRequests("m", 60)
+        let loader = FakeLoader(mine: all)
+        let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        #expect(model.partialErrors == ["SAML"])
+        // Two loaded ones close, and one further down gets an update.
+        loader.set(.mine, Array(all[2...].filter { $0.id != "m40" }) + [makePullRequest("m40", updated: 20000)])
+        await model.loadPage(of: .mine)
+        await model.loadPage(of: .mine)
+        #expect(ids(model, .mine) == (0 ..< 60).filter { $0 != 40 }.map { "m\($0)" })
+        #expect(model[.mine].list?.countLabel == "59")
+    }
+
+    @Test func aWholePageWithOneUpdateTimeDoesNotStopPaging() async {
+        let loader = FakeLoader(mine: (10 ..< 40).map { makePullRequest("m\($0)", updated: 100) }, pageSize: 5)
+        let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        #expect(model.partialErrors.isEmpty)
+        while model[.mine].needsPage { await model.loadPage(of: .mine) }
+        #expect(ids(model, .mine) == (10 ..< 40).map { "m\($0)" })
+    }
+
+    @Test func aFailedPageKeepsTheRowsAndRetries() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.fail(.mine, with: offline)
+        await model.loadPage(of: .mine)
+        #expect(model[.mine].rows.count == 25)
+        #expect(model[.mine].pageError == offline)
+        #expect(!model[.mine].isLoadingPage)
+        #expect(model.error == nil)
+
+        loader.fail(.mine, with: nil)
+        await model.loadPage(of: .mine)
+        #expect(model[.mine].rows.count == 30)
+        #expect(model[.mine].pageError == nil)
+    }
+
+    @Test func aPageLoadsOnceAtATime() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 60))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.hold(.mine)
+        let page = Task { await model.loadPage(of: .mine) }
+        try await wait { loader.requestCount(.mine) == 2 }
+        #expect(model[.mine].isLoadingPage)
+        await model.loadPage(of: .mine)
+        loader.release(.mine)
+        await page.value
+        #expect(loader.requestCount(.mine) == 2)
+        #expect(model[.mine].rows.count == 49)
+    }
+
+    // MARK: Refresh
+
+    @Test func refreshLoadsAsFarDownAsBeforeAndKeepsTheSelection() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 100))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        await model.loadPage(of: .mine)
+        model.selection = "m48"
+        loader.set(.mine, makePullRequests("new", 10, newest: 20000) + makePullRequests("m", 100))
+        await model.refresh()
+        #expect(model.selection == "m48")
+        #expect(Array(ids(model, .mine).prefix(11)) == (0 ..< 10).map { "new\($0)" } + ["m0"])
+        #expect(model[.mine].list?.total == 110)
+    }
+
+    @Test func refreshKeepsTheOldRowsUntilItIsDone() async throws {
+        let loader = FakeLoader(mine: makePullRequests("old", 1))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.set(.mine, makePullRequests("new", 1))
+        loader.hold(.mine)
+        let refresh = Task { await model.refresh() }
+        try await wait { loader.requestCount(.mine) == 2 }
+        #expect(model.isRefreshing)
+        #expect(ids(model, .mine) == ["old0"])
+        await model.refresh()
+        #expect(loader.requestCount(.mine) == 2)
+        loader.release(.mine)
+        await refresh.value
+        #expect(ids(model, .mine) == ["new0"])
+    }
+
+    @Test func aPageAskedForBeforeARefreshIsDropped() async throws {
+        let loader = FakeLoader(mine: makePullRequests("old", 30))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.hold(.mine)
+        let page = Task { await model.loadPage(of: .mine) }
+        try await wait { loader.requestCount(.mine) == 2 }
+
+        loader.set(.mine, makePullRequests("new", 2, newest: 20000))
+        let refresh = Task { await model.refresh() }
+        try await wait { loader.requestCount(.mine) == 3 }
+        #expect(!model[.mine].isLoadingPage)
+        // No page loads while the list is about to be replaced.
+        await model.loadPage(of: .mine)
+        loader.release(.mine)
+        await page.value
+        await refresh.value
+
+        #expect(loader.requestCount(.mine) == 3)
+        #expect(ids(model, .mine) == ["new0", "new1"])
+        #expect(model[.mine].list?.countLabel == "2")
+    }
+
+    @Test func failedRefreshKeepsTheRowsAndShowsTheError() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 60))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        await model.loadPage(of: .mine)
+        let updated = model.lastUpdated
+        loader.fail(.mine, with: offline)
+        await model.refresh()
+        #expect(model[.mine].rows.count == 49)
+        #expect(model.error == offline)
+        #expect(model.lastUpdated == updated)
+
+        loader.fail(.mine, with: nil)
+        await model.refresh()
+        #expect(model.error == nil)
     }
 
     @Test(arguments: [CancellationError() as any Error, URLError(.cancelled)])
     func cancelledRefreshKeepsEverything(cancellation: any Error) async {
-        let model = PullRequestsModel(loader: AnyErrorLoader([
-            .success(sections(["a"], partialErrors: ["SAML"])),
-            .failure(cancellation),
-        ]))
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        loader.setPartialErrors(["SAML"])
+        let model = PullRequestsModel(loader: loader)
         await model.refresh()
         let updated = model.lastUpdated
-
+        loader.failToken(with: cancellation)
         await model.refresh()
-
         #expect(model.error == nil)
-        #expect(model.rows.map(\.id) == ["a"])
+        #expect(ids(model, .mine) == ["m0"])
         #expect(model.partialErrors == ["SAML"])
         #expect(model.lastUpdated == updated)
     }
 
-    @Test func cancelledFirstLoadLoadsAgainNextTime() async {
-        let model = PullRequestsModel(loader: AnyErrorLoader([
-            .failure(CancellationError()),
-            .success(sections(["a"])),
-        ]))
-        await model.loadIfNeeded()
-        #expect(model.error == nil)
-        #expect(model.sections == nil)
-
-        await model.loadIfNeeded()
-
-        #expect(model.rows.map(\.id) == ["a"])
+    @Test func partialErrorsShowOnceUntilARefreshWithoutThem() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 1), involved: makePullRequests("i", 1))
+        loader.setPartialErrors(["SAML"])
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        #expect(model.partialErrors == ["SAML"])
+        loader.setPartialErrors([])
+        await model.refresh()
+        #expect(model.partialErrors.isEmpty)
     }
 
+    // MARK: Selection
+
     @Test func movesAndClampsTheSelection() async {
-        let model = PullRequestsModel(loader: FakeLoader([.success(sections(["a", "b", "c"]))]))
+        let model = PullRequestsModel(loader: FakeLoader(mine: makePullRequests("m", 2), involved: makePullRequests("i", 1)))
         await model.refresh()
         model.moveSelection(by: -1)
-        #expect(model.selection == "a")
-        model.moveSelection(by: 1)
-        model.moveSelection(by: 1)
-        model.moveSelection(by: 1)
-        #expect(model.selection == "c")
+        #expect(model.selection == "m0")
+        for _ in 0 ..< 3 { model.moveSelection(by: 1) }
+        #expect(model.selection == "i0")
         model.selectFirst()
-        #expect(model.selection == "a")
+        #expect(model.selection == "m0")
         model.selectLast()
-        #expect(model.selection == "c")
-        #expect(model.selectedPullRequest?.id == "c")
+        #expect(model.selection == "i0")
+        #expect(model.selectedPullRequest?.id == "i0")
+    }
+
+    @Test func theNextPageLoadsBeforeTheSelectionReachesTheEnd() async {
+        let model = PullRequestsModel(loader: FakeLoader(mine: makePullRequests("m", 30)))
+        await model.refresh()
+        model.selection = "m19"
+        #expect(model.sectionToPrefetch == nil)
+        model.moveSelection(by: 1)
+        #expect(model.sectionToPrefetch == .mine)
+    }
+
+    @Test func movingDownWaitsForThePageInsteadOfSkippingToTheNextSection() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30), involved: makePullRequests("i", 1))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        model.selection = "m24"
+        model.moveSelection(by: 1)
+        #expect(model.selection == "m24")
+        await model.loadPage(of: .mine)
+        model.moveSelection(by: 1)
+        #expect(model.selection == "m25")
+    }
+
+    @Test func movingDownPassesAPageThatFailed() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30), involved: makePullRequests("i", 1))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.fail(.mine, with: offline)
+        await model.loadPage(of: .mine)
+        model.selection = "m24"
+        #expect(model.sectionToPrefetch == nil)
+        model.moveSelection(by: 1)
+        #expect(model.selection == "i0")
     }
 
     @Test(arguments: [
