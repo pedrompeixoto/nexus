@@ -261,16 +261,43 @@ struct PullRequestsScrollTests {
         let place = ScrollPlace()
         let frame = { (top: CGFloat, count: Int) in CGRect(x: 0, y: top, width: 500, height: 50 * CGFloat(count)) }
         let involved = { (rows: ArraySlice<PullRequest>) in [PullRequestSection.involved: ScrollPlace.Section(rows: Array(rows))] }
-        _ = place.rowsMoved(of: .involved, count: 30, to: frame(100, 30))
+        _ = place.rowsMoved(of: .involved, rows: Array(rows[10 ..< 40]), to: frame(100, 30))
         place.visible = 1000 ... 1600
 
         #expect(place.sectionsWillChange(from: involved(rows[10 ..< 40]), to: involved(rows[10...])) == nil)
-        #expect(place.rowsMoved(of: .involved, count: 50, to: frame(100, 50)) == nil)
+        #expect(place.rowsMoved(of: .involved, rows: Array(rows[10...]), to: frame(100, 50)) == nil)
 
         // Ten rows more above, and then a section that much higher: back to
         // where the list still is.
         #expect(place.sectionsWillChange(from: involved(rows[10...]), to: involved(rows[...])) == 1500)
-        #expect(place.rowsMoved(of: .involved, count: 60, to: frame(-400, 60)) == 1000)
+        #expect(place.rowsMoved(of: .involved, rows: rows, to: frame(-400, 60)) == 1000)
+    }
+
+    /// The view goes away with the screen, so only the model knows where the
+    /// list was. A refresh meanwhile adds rows above the ones on screen.
+    @Test(arguments: [false, true]) func goingBackToTheListKeepsItsPlace(refreshedMeanwhile: Bool) async throws {
+        let mine = makePullRequests("m", 15)
+        let loader = FakeLoader(mine: mine, involved: makePullRequests("i", 30), pageSize: 30)
+        let harness = try await Harness(loader)
+        for _ in 0 ..< 20 { harness.press("j", keyCode: 38) }
+        try await harness.waitForNothingMore()
+        // Away from where moving the selection scrolled to.
+        harness.scroll(to: 925)
+        try await harness.waitForNothingMore()
+        #expect(harness.offset == 925)
+        let selection = harness.model.selection
+        let before = try harness.snapshot()
+
+        harness.showOtherScreen()
+        try await harness.wait { harness.contentHeight == 0 }
+        if refreshedMeanwhile {
+            loader.set(.mine, makePullRequests("new", 3, newest: 20000) + mine)
+            await harness.model.refresh()
+        }
+        try await harness.showList()
+        try await harness.waitForNothingMore()
+        #expect(harness.model.selection == selection)
+        try harness.expectRowsInPlace(since: before)
     }
 
     @Test func theKeyboardReachesBothEndsOfALongList() async throws {
@@ -343,11 +370,34 @@ private final class OffscreenWindow: NSWindow {
     override var backingScaleFactor: CGFloat { displayScale }
 }
 
+/// Pull requests, or another screen in its place, as in the app.
+private struct Screens: View {
+    @Observable final class Shown {
+        var list = true
+    }
+
+    let model: PullRequestsModel
+    let shown: Shown
+
+    /// The window keeps its size, as the app's detail column does.
+    var body: some View {
+        Group {
+            if shown.list {
+                PullRequestsView(model: model)
+            } else {
+                Text("Another screen")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 @MainActor
 private final class Harness {
     let model: PullRequestsModel
     private let loader: FakeLoader
     private let window: OffscreenWindow
+    private let shown = Screens.Shown()
     /// Every offset the list scrolled to.
     private var offsets: [CGFloat] = []
     private var scrolling: (any NSObjectProtocol)?
@@ -364,9 +414,25 @@ private final class Harness {
         )
         window.displayScale = displayScale
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: PullRequestsView(model: model))
+        window.contentView = NSHostingView(rootView: Screens(model: model, shown: shown))
         window.makeKeyAndOrderFront(nil)
         try await wait { self.contentHeight > 0 }
+        observeScrolling()
+    }
+
+    func showOtherScreen() {
+        shown.list = false
+    }
+
+    /// With a new scroll view, so this follows that one.
+    func showList() async throws {
+        shown.list = true
+        try await wait { self.contentHeight > 0 }
+        observeScrolling()
+    }
+
+    private func observeScrolling() {
+        scrolling.map(NotificationCenter.default.removeObserver)
         scrolling = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scrollView?.contentView, queue: nil
         ) { [weak self] _ in

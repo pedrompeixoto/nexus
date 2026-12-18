@@ -10,7 +10,12 @@ struct PullRequestsView: View {
     @State private var keys = ListKeys()
     @State private var copiedLink = false
     @State private var scrollPosition = ScrollPosition()
-    @State private var place = ScrollPlace()
+    @State private var place: ScrollPlace
+
+    init(model: PullRequestsModel) {
+        self.model = model
+        _place = State(initialValue: ScrollPlace(returningTo: model.place))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -136,6 +141,7 @@ struct PullRequestsView: View {
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
             .onAppear { listFocused = true }
+            .onDisappear { model.place = place.mark(in: sections) }
         }
     }
 
@@ -172,8 +178,8 @@ struct PullRequestsView: View {
                 // that was on screen, show all of the error.
                 if new.height > old.height, place.shows(old) { proxy.scrollTo(pageRowID(of: section)) }
             },
-            onRowsMoved: { count, frame in
-                if let offset = place.rowsMoved(of: section, count: count, to: frame) { scrollPosition.scrollTo(y: offset) }
+            onRowsMoved: { rows, frame in
+                if let offset = place.rowsMoved(of: section, rows: rows, to: frame) { scrollPosition.scrollTo(y: offset) }
             }
         )
     }
@@ -267,7 +273,7 @@ private struct PullRequestSectionView: View {
     let onCopy: (PullRequest) -> Void
     let onLoadPage: () -> Void
     let onPageRowMoved: (_ old: CGRect, _ new: CGRect) -> Void
-    let onRowsMoved: (Int, CGRect) -> Void
+    let onRowsMoved: ([PullRequest], CGRect) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -327,7 +333,7 @@ private struct PullRequestSectionView: View {
                 .id(pr.id)
             }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listSpace)) } action: { onRowsMoved(state.rows.count, $0) }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listSpace)) } action: { onRowsMoved(state.rows, $0) }
     }
 
     private var divider: some View {
