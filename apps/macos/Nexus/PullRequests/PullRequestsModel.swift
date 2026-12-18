@@ -28,6 +28,9 @@ final class PullRequestsModel {
     private(set) var isRefreshing = false
     private(set) var lastUpdated: Date?
     var selection: PullRequest.ID?
+    /// Where the list was when its view went away, so going back shows the
+    /// same rows. Only the view reads it, when it comes back.
+    @ObservationIgnored var place: ScrollPlace.Mark?
 
     private let loader: any PullRequestLoading
     private let now: () -> Date
