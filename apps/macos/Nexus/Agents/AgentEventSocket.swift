@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import Synchronization
 
 nonisolated enum AgentSocketError: Error, Equatable {
     case pathTooLong
@@ -15,8 +14,13 @@ nonisolated enum AgentSocketError: Error, Equatable {
 }
 
 /// A connection is one message: the client writes it and closes.
+///
+/// At most `maxConnections` are read at once. Past that, new connections wait
+/// in the listen backlog, unread but not refused, until a reader finishes.
+/// A client that connects once the backlog is full too gets ECONNREFUSED
+/// before it can send anything.
 nonisolated final class AgentEventSocket: @unchecked Sendable {
-    // @unchecked: `listener` and `source` change only on `queue`.
+    // @unchecked: `source`, `openConnections` and `acceptingPaused` change only on `queue`.
     static let maxConnections = 32
 
     let url: URL
@@ -24,8 +28,9 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
     private let readTimeout: Duration
     private let onMessage: @Sendable (Data) -> Void
     private let queue = DispatchQueue(label: "com.pmpp.Nexus.agent-events")
-    private let openConnections = Mutex(0)
     private var source: (any DispatchSourceRead)?
+    private var openConnections = 0
+    private var acceptingPaused = false
 
     init(url: URL, maxBytes: Int = AgentMessage.maxBytes, readTimeout: Duration = .seconds(1), onMessage: @escaping @Sendable (Data) -> Void) {
         self.url = url
@@ -49,6 +54,9 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
     func stop() {
         queue.sync {
             source?.cancel()
+            // A suspended source runs its cancel handler only once resumed.
+            if acceptingPaused { source?.resume() }
+            acceptingPaused = false
             source = nil
         }
         // The cancel handler, which closes and removes the socket, runs on `queue` after the cancel.
@@ -87,7 +95,7 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
             throw .system("bind", code)
         }
         chmod(path, 0o600)
-        guard Darwin.listen(fd, 64) == 0 else {
+        guard Darwin.listen(fd, SOMAXCONN) == 0 else {
             let code = errno
             close(fd)
             unlink(path)
@@ -106,37 +114,42 @@ nonisolated final class AgentEventSocket: @unchecked Sendable {
     }
 
     private func acceptAll(_ listener: Int32) {
-        while true {
+        while openConnections < Self.maxConnections {
             let client = accept(listener, nil, nil)
             guard client >= 0 else { return }
-            guard isSameUser(client), reserveConnection() else {
+            guard isSameUser(client) else {
                 close(client)
                 continue
             }
+            openConnections += 1
             // A message is a few KB that can drive a "Needs me" alert: read it
             // ahead of background work, which `.utility` waits behind on a busy Mac.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                defer {
-                    close(client)
-                    openConnections.withLock { $0 -= 1 }
-                }
                 if let data = read(client) { onMessage(data) }
+                close(client)
+                queue.async { self.connectionClosed() }
             }
         }
+        // Leave the rest in the backlog, so a slow or silent client delays an
+        // event that has arrived instead of getting it dropped.
+        source?.suspend()
+        acceptingPaused = true
+    }
+
+    /// Whether new connections are waiting in the backlog because every slot is taken.
+    var isAcceptingPaused: Bool { queue.sync { acceptingPaused } }
+
+    private func connectionClosed() {
+        openConnections -= 1
+        guard acceptingPaused, let source else { return }
+        acceptingPaused = false
+        source.resume()
     }
 
     private func isSameUser(_ client: Int32) -> Bool {
         var uid: uid_t = 0
         var gid: gid_t = 0
         return getpeereid(client, &uid, &gid) == 0 && uid == getuid()
-    }
-
-    private func reserveConnection() -> Bool {
-        openConnections.withLock { count in
-            guard count < Self.maxConnections else { return false }
-            count += 1
-            return true
-        }
     }
 
     private func read(_ client: Int32) -> Data? {

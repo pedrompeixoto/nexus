@@ -161,6 +161,44 @@ struct AgentEventSocketTests {
         #expect(await inbox.waitForMessages(2, timeout: .milliseconds(300)) == [largest])
     }
 
+    @Test func deliversAnEventThatArrivesWhileEveryConnectionIsTaken() async throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = MessageInbox()
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), onMessage: inbox.append)
+        try socket.start()
+        defer { socket.stop() }
+
+        var silent: [Int32] = []
+        defer { silent.forEach { close($0) } }
+        for _ in 0 ..< AgentEventSocket.maxConnections {
+            silent.append(try connectClient(to: socket.url))
+        }
+        let message = claudeMessage(claudePayload("Stop"))
+        try sendRaw(message, to: socket.url)
+        #expect(await inbox.waitForMessages(1) == [message])
+    }
+
+    @Test func stopsAndRemovesTheSocketWhileEveryConnectionIsTaken() throws {
+        let folder = try makeShortTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let socket = AgentEventSocket(url: folder.appendingPathComponent("agents.sock"), readTimeout: .seconds(30)) { _ in }
+        try socket.start()
+
+        var silent: [Int32] = []
+        defer { silent.forEach { close($0) } }
+        for _ in 0 ... AgentEventSocket.maxConnections {
+            silent.append(try connectClient(to: socket.url))
+        }
+        let start = ContinuousClock.now
+        while !socket.isAcceptingPaused, ContinuousClock.now - start < .seconds(15) {
+            usleep(10_000)
+        }
+        #expect(socket.isAcceptingPaused)
+        socket.stop()
+        #expect(!FileManager.default.fileExists(atPath: socket.url.path))
+    }
+
     @Test(arguments: [false, true])
     func cutsOffAClientThatNeverFinishes(trickling: Bool) async throws {
         let folder = try makeShortTemporaryFolder()
