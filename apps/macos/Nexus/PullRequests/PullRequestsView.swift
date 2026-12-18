@@ -123,12 +123,9 @@ struct PullRequestsView: View {
             .onScrollGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
                 geometry.visibleRect.minY ... max(geometry.visibleRect.minY, geometry.visibleRect.maxY)
             } action: { _, visible in
-                guard place.scrolled(to: visible) else { return }
-                Task {
-                    if let offset = place.correction() { scrollPosition.scrollTo(y: offset) }
-                }
+                place.visible = visible
             }
-            .onChange(of: model.rows) { old, new in
+            .onChange(of: rowsBySection) { old, new in
                 if let offset = place.rowsWillChange(from: old, to: new) { scrollPosition.scrollTo(y: offset) }
             }
             .focusable()
@@ -137,6 +134,10 @@ struct PullRequestsView: View {
             .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
             .onAppear { listFocused = true }
         }
+    }
+
+    private var rowsBySection: ScrollPlace.Rows {
+        Dictionary(uniqueKeysWithValues: PullRequestSection.allCases.map { ($0, model[$0].rows) })
     }
 
     private func section(_ section: PullRequestSection, proxy: ScrollViewProxy) -> some View {
@@ -152,12 +153,13 @@ struct PullRequestsView: View {
             },
             onCopy: copyLink,
             onLoadPage: { loadPage(of: section) },
-            onPageRowGrew: { proxy.scrollTo(pageRowID(of: section)) },
-            onRowShown: { id, isShown in
-                if isShown { place.rowAppeared(id) } else { place.rowDisappeared(id) }
+            onPageRowMoved: { old, new in
+                // An error is taller than the progress it replaces. If all of
+                // that was on screen, show all of the error.
+                if new.height > old.height, place.shows(old) { proxy.scrollTo(pageRowID(of: section)) }
             },
-            onRowMoved: { id, frame in
-                if let offset = place.rowMoved(id, to: frame) { scrollPosition.scrollTo(y: offset) }
+            onRowsMoved: { count, frame in
+                if let offset = place.rowsMoved(of: section, count: count, to: frame) { scrollPosition.scrollTo(y: offset) }
             }
         )
     }
@@ -250,9 +252,8 @@ private struct PullRequestSectionView: View {
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
     let onLoadPage: () -> Void
-    let onPageRowGrew: () -> Void
-    let onRowShown: (PullRequest.ID, Bool) -> Void
-    let onRowMoved: (PullRequest.ID, ClosedRange<CGFloat>) -> Void
+    let onPageRowMoved: (_ old: CGRect, _ new: CGRect) -> Void
+    let onRowsMoved: (Int, CGRect) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -267,8 +268,7 @@ private struct PullRequestSectionView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            // Lazy, so a new page only costs the rows that come into view.
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 if state.rows.isEmpty, !state.needsPage {
                     Text(section.emptyText)
                         .textStyle(.body)
@@ -277,33 +277,12 @@ private struct PullRequestSectionView: View {
                         .padding(.vertical, Spacing.sm)
                         .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
                 }
-                // One view of the same height for each row, since a lazy stack
-                // guesses where the others are from the ones it lays out.
-                ForEach(Array(state.rows.enumerated()), id: \.element.id) { index, pr in
-                    VStack(spacing: 0) {
-                        divider.opacity(index > 0 ? 1 : 0)
-                        PullRequestRow(
-                            pullRequest: pr,
-                            isSelected: pr.id == selection,
-                            showsFocus: listHasFocus && pr.id == selection,
-                            open: { onOpen(pr) },
-                            copy: { onCopy(pr) }
-                        )
-                    }
-                    .id(pr.id)
-                    .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
-                        let frame = geometry.frame(in: .named(Self.listSpace))
-                        return frame.minY ... max(frame.minY, frame.maxY)
-                    } action: { onRowMoved(pr.id, $0) }
-                    .onAppear { onRowShown(pr.id, true) }
-                    .onDisappear { onRowShown(pr.id, false) }
-                }
+                rows
                 if state.needsPage {
-                    VStack(spacing: 0) {
-                        if !state.rows.isEmpty { divider }
-                        PullRequestPageRow(state: state, load: onLoadPage, grew: onPageRowGrew)
-                    }
-                    .id(PageRowID(section: section, start: state.list?.next))
+                    if !state.rows.isEmpty { divider }
+                    PullRequestPageRow(state: state, load: onLoadPage)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listSpace)) } action: { onPageRowMoved($0, $1) }
+                        .id(PageRowID(section: section, start: state.list?.next))
                 }
             }
             .background(Color.surface)
@@ -313,6 +292,28 @@ private struct PullRequestSectionView: View {
                     .strokeBorder(Color.border, lineWidth: Size.border)
             }
         }
+    }
+
+    /// Lazy, so a new page only costs the rows that come into view. A lazy
+    /// stack guesses where the other rows are from the ones it lays out, so
+    /// only rows go in it, all with the same height.
+    private var rows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(state.rows.enumerated()), id: \.element.id) { index, pr in
+                VStack(spacing: 0) {
+                    divider.opacity(index > 0 ? 1 : 0)
+                    PullRequestRow(
+                        pullRequest: pr,
+                        isSelected: pr.id == selection,
+                        showsFocus: listHasFocus && pr.id == selection,
+                        open: { onOpen(pr) },
+                        copy: { onCopy(pr) }
+                    )
+                }
+                .id(pr.id)
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listSpace)) } action: { onRowsMoved(state.rows.count, $0) }
     }
 
     private var divider: some View {

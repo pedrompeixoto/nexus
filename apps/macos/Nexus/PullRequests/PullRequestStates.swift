@@ -130,12 +130,8 @@ private struct GitHubErrorSummary: View {
 struct PullRequestPageRow: View {
     let state: PullRequestsModel.SectionState
     let load: () -> Void
-    /// The error is taller than the progress it replaces. Called when all of
-    /// the progress was on screen, so part of the error may not be.
-    let grew: () -> Void
 
     @State private var isVisible = false
-    @State private var isFullyVisible = false
 
     var body: some View {
         content
@@ -143,10 +139,6 @@ struct PullRequestPageRow: View {
             .padding(.vertical, Spacing.sm)
             .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
             .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-            .onScrollVisibilityChange(threshold: 0.99) { isFullyVisible = $0 }
-            .onChange(of: state.pageError) { _, error in
-                if error != nil, isFullyVisible { grew() }
-            }
             .onChange(of: isVisible && !state.isRefreshing && !state.isLoadingPage && state.pageError == nil) { _, shouldLoad in
                 if shouldLoad { load() }
             }
