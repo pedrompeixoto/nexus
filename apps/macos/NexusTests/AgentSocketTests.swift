@@ -84,7 +84,11 @@ struct SocketPair: ~Copyable {
     }
 
     /// Like the hook helper: the message is complete once the sender closes its end.
+    /// `shutdown` ends the stream at once. `close` alone can leave it open for a
+    /// moment while another test is starting a process, which holds a copy of
+    /// every descriptor.
     mutating func closeWriter() {
+        shutdown(writer, SHUT_WR)
         close(writer)
         writer = -1
     }
