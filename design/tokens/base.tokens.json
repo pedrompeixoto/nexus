@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.4.0"
+      "version": "2.5.0"
     }
   },
   "font": {
@@ -193,6 +193,13 @@
         "unit": "px"
       },
       "$description": "Minimum height of a list row."
+    },
+    "row-title": {
+      "$value": {
+        "value": 240,
+        "unit": "px"
+      },
+      "$description": "Narrowest a list row's title gets. When the row's badges don't fit beside it, they show only their icons."
     },
     "badge": {
       "$value": {

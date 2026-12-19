@@ -69,13 +69,16 @@ final class ScrollPlace {
     /// Returns where to scroll to, like `rowsMoved`.
     func sectionsWillChange(from old: Sections, to new: Sections) -> CGFloat? {
         anchor = nil
-        guard visible.lowerBound > 0, rowHeight > 0 else { return nil }
+        // Not `visible`, since a move of the selection may be about to scroll.
+        let viewTop = offset
+        let viewHeight = visible.upperBound - visible.lowerBound
+        guard viewTop > 0, rowHeight > 0 else { return nil }
         for section in PullRequestSection.allCases {
             guard let top = tops[section], let oldSection = old[section], let newSection = new[section] else { continue }
-            let first = max(0, Int(((visible.lowerBound - top) / rowHeight).rounded(.up)))
+            let first = max(0, Int(((viewTop - top) / rowHeight).rounded(.up)))
             for (index, row) in oldSection.rows.enumerated().dropFirst(first) {
-                let distance = top + CGFloat(index) * rowHeight - visible.lowerBound
-                guard distance <= visible.upperBound - visible.lowerBound else { break }
+                let distance = top + CGFloat(index) * rowHeight - viewTop
+                guard distance <= viewHeight else { break }
                 guard let newIndex = newSection.rows.firstIndex(of: row) else { continue }
                 anchor = (section, newIndex, distance)
                 return newOffset()
@@ -99,6 +102,39 @@ final class ScrollPlace {
             anchor = (section, index, mark.distance)
         }
         return newOffset()
+    }
+
+    enum Showing: Equatable {
+        case inView
+        case scroll(to: CGFloat)
+        /// The list hasn't been laid out yet.
+        case unknown
+    }
+
+    /// How to bring all of a row into view with the shortest scroll. SwiftUI's
+    /// own `scrollTo` doesn't always scroll to a row that a lazy stack hasn't
+    /// laid out. Below a section's last loaded row, its page row shows too.
+    func show(_ row: PullRequest.ID, in sections: Sections) -> Showing {
+        let viewHeight = visible.upperBound - visible.lowerBound
+        guard rowHeight > 0, viewHeight > 0 else { return .unknown }
+        for section in PullRequestSection.allCases {
+            guard let rows = sections[section]?.rows, let index = rows.firstIndex(where: { $0.id == row }) else { continue }
+            guard let sectionTop = tops[section] else { return .unknown }
+            let top = sectionTop + CGFloat(index) * rowHeight
+            var bottom = top + rowHeight
+            if index == rows.count - 1, sections[section]?.pageRow != nil, let pageRow = pageRows[section] {
+                bottom = max(bottom, pageRow.maxY)
+            }
+            // The row itself comes first if both don't fit.
+            let new = min(max(offset, bottom - viewHeight), top)
+            guard new != offset else { return .inView }
+            offset = new
+            // If rows above it change before the list has scrolled, it's the
+            // one to keep in place.
+            anchor = (section, index, top - new)
+            return .scroll(to: new)
+        }
+        return .unknown
     }
 
     /// Where the list is: the first row whose bottom is in view, else the

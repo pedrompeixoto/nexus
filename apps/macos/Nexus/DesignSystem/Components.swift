@@ -43,14 +43,38 @@ struct ShortcutHint: View {
 struct Badge: View {
     enum Variant {
         case neutral, accent, success, warning, error
+        /// Stands in for a status that's still loading.
+        case placeholder
     }
 
     let label: String
     var variant: Variant = .neutral
     var systemImage: String?
     var monospaced = false
+    /// For a label that doesn't say it all, such as a placeholder's.
+    var accessibilityLabel: String?
+
+    var spokenLabel: String { accessibilityLabel ?? label }
+    /// Drops the label, for a row too narrow for it. Only a badge with an
+    /// icon drops it; the label is then its accessible name and tooltip.
+    var iconOnly = false
+
+    private var isIconOnly: Bool { iconOnly && systemImage != nil }
 
     var body: some View {
+        if isIconOnly {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(spokenLabel))
+                .help(spokenLabel)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(spokenLabel, isEnabled: accessibilityLabel != nil)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: Spacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
@@ -59,21 +83,26 @@ struct Badge: View {
                     .frame(width: Size.iconSm, height: Size.iconSm)
                     .accessibilityHidden(true)
             }
-            Text(label)
-                .textStyle(monospaced ? .code : .caption, weight: .semibold)
-                .lineLimit(1)
-                .fixedSize()
+            if !isIconOnly {
+                Text(label)
+                    .textStyle(monospaced ? .code : .caption, weight: .semibold)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
         .foregroundStyle(labelColor)
         .padding(.horizontal, Spacing.sm)
         .frame(height: Size.badge)
-        .background(Capsule().fill(fill))
-        .accessibilityElement(children: .combine)
+        .background {
+            Capsule()
+                .fill(fill)
+                .strokeBorder(variant == .placeholder ? Color.border : .clear, lineWidth: Size.border)
+        }
     }
 
     private var labelColor: Color {
         switch variant {
-        case .neutral: Color.textSecondary
+        case .neutral, .placeholder: Color.textSecondary
         case .accent: Color.accent
         case .success: Color.success
         case .warning: Color.warning
@@ -85,6 +114,7 @@ struct Badge: View {
     private var fill: Color {
         switch variant {
         case .neutral: Color.border
+        case .placeholder: Color.surface
         default: Color.surface.mix(with: labelColor, by: Opacity.tint)
         }
     }

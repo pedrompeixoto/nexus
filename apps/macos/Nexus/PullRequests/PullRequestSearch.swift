@@ -1,17 +1,23 @@
 import Foundation
 
 nonisolated protocol PullRequestLoading: Sendable {
+    /// The signed-in account, read without the network. Nil when it can't be told.
+    func login() async -> String?
     func token() async throws -> String
     func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage
+    /// GitHub leaves out the pull requests it can't find.
+    func statuses(of ids: [PullRequest.ID], token: String) async throws -> [PullRequest.ID: PullRequestStatus]
 }
 
 nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
-    /// GitHub allows 100, but with each PR's reviews and checks that can take
-    /// longer than the 10 seconds it gives a query, and it answers 502.
+    /// GitHub allows 100. A page's review and CI status load separately, and
+    /// for 100 pull requests they can take longer than the 10 seconds GitHub
+    /// gives a query, and it answers 502.
     static let pageSize = 25
     static let minPageSize = 5
 
     var tokenProvider: any GitHubTokenProviding = GHCLI()
+    var accountProvider: any GitHubAccountProviding = GHCLI()
     var client = GitHubClient()
 
     /// The sections can't overlap: one has only your own PRs, the other none.
@@ -24,6 +30,10 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
         }
         let start = updatedBy.map { " updated:<=\($0.formatted(.iso8601))" } ?? ""
         return "is:pr is:open \(filter)\(start) sort:updated-desc"
+    }
+
+    func login() async -> String? {
+        await accountProvider.login()
     }
 
     func token() async throws -> String {
@@ -58,6 +68,24 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
         }
     }
 
+    func statuses(of ids: [PullRequest.ID], token: String) async throws -> [PullRequest.ID: PullRequestStatus] {
+        guard !ids.isEmpty else { return [:] }
+        do {
+            let result: GraphQLResult<StatusResponse> = try await client.graphQL(
+                Self.statusGraphQL,
+                variables: StatusVariables(ids: ids),
+                token: token
+            )
+            return result.data.statuses
+        } catch GitHubError.unavailable where ids.count > Self.minPageSize {
+            // Ask for each half on its own.
+            let half = ids.count / 2
+            async let first = statuses(of: Array(ids[..<half]), token: token)
+            async let second = statuses(of: Array(ids[half...]), token: token)
+            return try await first.merging(second) { $1 }
+        }
+    }
+
     private static func next(
         after pullRequests: [PullRequest],
         _ pageInfo: SearchResponse.PageInfo,
@@ -86,13 +114,24 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
                 url
                 isDraft
                 updatedAt
-                reviewDecision
                 author { login }
                 repository { nameWithOwner }
-                reviewRequests { totalCount }
-                latestOpinionatedReviews(first: 20) { nodes { state } }
-                commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
               }
+            }
+          }
+        }
+        """
+
+    /// The fields that make the search slow, for pull requests already found.
+    static let statusGraphQL = """
+        query($ids: [ID!]!) {
+          nodes(ids: $ids) {
+            ... on PullRequest {
+              id
+              reviewDecision
+              reviewRequests { totalCount }
+              latestOpinionatedReviews(first: 20) { nodes { state } }
+              commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
             }
           }
         }
@@ -138,16 +177,45 @@ nonisolated struct SearchResponse: Decodable, Sendable {
         let url: URL
         let isDraft: Bool
         let updatedAt: Date
-        let reviewDecision: String?
         let author: Login?
         let repository: Repository
+    }
+
+    struct Login: Decodable, Sendable { let login: String }
+    struct Repository: Decodable, Sendable { let nameWithOwner: String }
+
+    var pullRequests: [PullRequest] {
+        search.nodes.compactMap { $0?.pullRequest.map(PullRequest.init) }
+    }
+}
+
+nonisolated struct StatusVariables: Encodable, Sendable {
+    let ids: [String]
+}
+
+nonisolated struct StatusResponse: Decodable, Sendable {
+    /// Null for an ID GitHub can't find, and `{}` for one that isn't a pull request.
+    let nodes: [Node?]
+
+    struct Node: Decodable, Sendable {
+        let status: StatusNode?
+
+        private enum Keys: String, CodingKey { case id }
+
+        init(from decoder: any Decoder) throws {
+            let hasID = try decoder.container(keyedBy: Keys.self).contains(.id)
+            status = hasID ? try StatusNode(from: decoder) : nil
+        }
+    }
+
+    struct StatusNode: Decodable, Sendable {
+        let id: String
+        let reviewDecision: String?
         let reviewRequests: Count?
         let latestOpinionatedReviews: Connection<Review>?
         let commits: Connection<CommitNode>
     }
 
-    struct Login: Decodable, Sendable { let login: String }
-    struct Repository: Decodable, Sendable { let nameWithOwner: String }
     struct Count: Decodable, Sendable { let totalCount: Int }
     struct Connection<Item: Decodable & Sendable>: Decodable, Sendable { let nodes: [Item?]? }
     struct Review: Decodable, Sendable { let state: String }
@@ -155,8 +223,11 @@ nonisolated struct SearchResponse: Decodable, Sendable {
     struct Commit: Decodable, Sendable { let statusCheckRollup: Rollup? }
     struct Rollup: Decodable, Sendable { let state: String }
 
-    var pullRequests: [PullRequest] {
-        search.nodes.compactMap { $0?.pullRequest.map(PullRequest.init) }
+    var statuses: [PullRequest.ID: PullRequestStatus] {
+        Dictionary(
+            nodes.compactMap { $0?.status }.map { ($0.id, PullRequestStatus($0)) },
+            uniquingKeysWith: { $1 }
+        )
     }
 }
 
@@ -171,6 +242,14 @@ extension PullRequest {
             // A deleted account shows up as GitHub's "ghost" user.
             author: node.author?.login ?? "ghost",
             isDraft: node.isDraft,
+            updatedAt: node.updatedAt
+        )
+    }
+}
+
+extension PullRequestStatus {
+    nonisolated init(_ node: StatusResponse.StatusNode) {
+        self.init(
             review: ReviewStatus(
                 decision: node.reviewDecision,
                 latestReviewStates: (node.latestOpinionatedReviews?.nodes ?? []).compactMap { $0?.state },
@@ -178,8 +257,7 @@ extension PullRequest {
             ),
             checks: CheckStatus(
                 rollupState: node.commits.nodes?.compactMap { $0 }.last?.commit.statusCheckRollup?.state
-            ),
-            updatedAt: node.updatedAt
+            )
         )
     }
 }

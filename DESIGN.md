@@ -242,6 +242,7 @@ these sizes with it instead of fixing them.
 | --- | --- | --- |
 | `size.control` | 28 | Height of buttons and text fields. |
 | `size.row` | 32 | Minimum height of a list row. |
+| `size.row-title` | 240 | Narrowest a list row's title gets. When the row's badges don't fit beside it, they show only their icons. |
 | `size.badge` | 18 | Height of a badge and a shortcut hint. |
 | `size.icon` | 16 | Inline icons in buttons, rows and text fields. |
 | `size.icon-sm` | 12 | Icons in badges and other elements of `size.badge` height. |
@@ -312,6 +313,9 @@ shortcut, such as "Appearance: Dark (t)". Prefer a labeled button whenever
 there's room.
 
 Write labels as verbs that say what happens: "Create issue", not "OK".
+Never truncate a button's label. When a header or toolbar runs out of room,
+move its other text to a second line, such as a status under the screen's
+title, and keep the button whole.
 
 ### Text field
 
@@ -377,7 +381,10 @@ Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
 the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
 at the end with an ellipsis. Don't wrap them. When a subtitle of several parts
 doesn't fit, shorten a path to its last part, then leave out the least
-useful part, before truncating any of them.
+useful part, before truncating any of them. A title gets at least
+`size.row-title`, or all of its own width if that's less: when the trailing
+badges don't fit beside that, they show [only their icons](#badge), all of
+them together. The row keeps its height either way.
 
 ### Badge
 
@@ -396,13 +403,24 @@ useful part, before truncating any of them.
 | Success | `color.success` at `opacity.tint` over `color.surface` | `color.success` |
 | Warning | `color.warning` at `opacity.tint` over `color.surface` | `color.warning` |
 | Error | `color.error` at `opacity.tint` over `color.surface` | `color.error` |
+| Placeholder | `color.surface`, with a `size.border` `color.border` border | `color.text-secondary` |
 
 The tinted fills are opaque: mix the color over `color.surface` and draw the
 result, so a badge looks the same on any background, including a selected
 row.
 
+Use a **placeholder** for a status that's still loading, so it never looks
+like a status that's known to be none. Its icon is an ellipsis, its label names
+the status, such as "CI", and its accessible name says it's loading, such as
+"CI status loading".
+
 Badges show status or counts. They aren't buttons. Keep labels to one or two
 words, such as "Done" or "In review".
+
+**Icon only**, for a [list row](#list-row) too narrow for its badges' labels:
+the same badge without its label, so `size.icon-sm` wide plus its padding.
+Only a badge with an icon can drop its label. Give it the label as its
+accessible name and tooltip.
 
 ### Code block
 
@@ -497,10 +515,36 @@ whole list can take more than a second to load.
   screen in place, as when a page row above them shrinks again or goes.
 - Only lay out the rows near the view, so a long list loads a page as fast
   as a short one.
-- Keep the list, and so the window, at least as wide as a row with the
-  widest trailing content it can have, so a row that loads later fits its
-  card.
+- Keep the list, and so the window, at least as wide as a row with a
+  `size.row-title` title and the widest icon-only badges it can have, so a
+  row that loads later fits its card with a readable title.
 - Never show a total that's known to be wrong.
+- Don't make rows wait for their slowest part. Load a status that takes longer
+  than its row separately, with a [placeholder badge](#badge) until it arrives.
+- A list may show the rows saved from the last launch while it loads. Say that
+  they're saved, and how old they are, until the fresh rows replace them.
+
+### Filters
+
+Narrow a list to what needs action, such as pull requests by CI status.
+
+| Part | Spec |
+| --- | --- |
+| Filter button | A secondary [button](#button) with an icon and an `f` hint, above the list at its leading edge |
+| Choices | A popover, `size.row-title` wide, with a `font.style.caption` weight 600 `color.text-secondary` heading for each group and the platform's checkboxes in `size.control` rows. The current one uses the selected state of a [list row](#list-row) |
+| Active filters | Next to the button, a compact secondary button for each group, such as "CI: Failing or Pending ×", which removes it. If they don't fit, "2 filters" |
+| Clear | A compact plain button with an `F` hint, after the active filters |
+
+- Choices in a group widen the results, and groups narrow them.
+- Filters apply at once, to the whole list and not only its loaded rows: a
+  [paged list](#paged-list) keeps loading pages until the rows that match fill
+  the view. Until everything is loaded, its count says "3 so far".
+- A row shows only once everything its filters compare is known, so its badges
+  never disagree with them. Say how many rows are still being checked, or
+  couldn't be.
+- In the popover, ↑ ↓ move, ↵ and space switch a choice, and esc closes it.
+- Filters are kept between launches. If none of the rows match, say so and
+  offer to clear the filters.
 
 ### Settings
 

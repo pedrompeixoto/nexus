@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let dotfilesSettings: DotfilesSettings
     let dotfiles: DotfilesModel
     let navigation = AppNavigation()
+    /// Here, so the list loads at launch, before its view opens.
+    let pullRequests = PullRequestsModel(cache: PullRequestCache(), store: UserDefaults.standard)
     let agents: AgentsModel
     let agentConnection = AgentConnection()
     let agentPreferences = AgentPreferences()
@@ -29,10 +31,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !NexusApp.isRunningTests else { return }
         UNUserNotificationCenter.current().delegate = self
         watching = Task { await commentWatcher.run() }
+        Task { await pullRequests.refresh() }
         Task { await notifier.refreshPermission() }
         agentConnection.installer.refreshIfInstalled()
         agents.startListening()
         trackingAgents = Task { await agents.run() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !NexusApp.isRunningTests else { return }
+        // `gh auth switch` runs in another app.
+        Task { await pullRequests.refreshIfAccountChanged() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

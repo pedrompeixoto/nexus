@@ -163,7 +163,8 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .badge.success { color: var(--color-success); }
 .badge.warning { color: var(--color-warning); }
 .badge.error { color: var(--color-error); }
-.badge:not(.neutral) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
+.badge.placeholder { color: var(--color-text-secondary); border: var(--size-border) solid var(--color-border); }
+.badge:not(.neutral, .placeholder) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
 
 /* Code block */
 .code-block { margin: 0; padding: var(--space-md); background: var(--color-background); border: var(--size-border) solid var(--color-border);
@@ -478,7 +479,7 @@ const SECTIONS = [
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
     ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
-  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['settings', 'Settings']]],
+  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['filters', 'Filters'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
@@ -650,7 +651,11 @@ function render() {
       <span class="badge neutral">Backlog</span><span class="badge accent">In review</span>
       <span class="badge success">${icon('check')}Passing</span><span class="badge warning">Needs review</span>
       <span class="badge error">${icon('x')}Failing</span>
-    </div></section>
+      <span class="badge placeholder" aria-label="CI status loading">… CI</span>
+      <span class="badge success" role="img" aria-label="Passing" title="Passing">${icon('check')}</span>
+      <span class="badge error" role="img" aria-label="Failing" title="Failing">${icon('x')}</span>
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last two are icon only, for a row too narrow for the labels. Hover for the label.</p></section>
 
   <section id="code-block">${sectionHead('code-block', 'Code block')}
     <div class="card"><pre class="code-block">{
@@ -682,6 +687,14 @@ function render() {
         <div class="row has-icon">${page}</div></div>`).join('')}
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last row loads the next page when it comes into view, or says why it couldn't.</p></section>
+
+  <section id="filters">${sectionHead('filters', 'Filters')}
+    <div class="card flex">
+      <button class="btn secondary">Filter <span class="kbd">f</span></button>
+      <button class="btn secondary compact">CI: Failing or Pending ${icon('x')}</button>
+      <button class="btn secondary compact">Draft: Ready ${icon('x')}</button>
+      <button class="btn plain compact">Clear <span class="kbd">F</span></button>
+    </div></section>
 
   <section id="settings">${sectionHead('settings', 'Settings')}
     <div class="settings-window" role="group" aria-label="Example settings window">

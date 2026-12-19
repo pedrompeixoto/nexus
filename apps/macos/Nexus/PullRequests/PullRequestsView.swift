@@ -6,9 +6,12 @@ struct PullRequestsView: View {
 
     @Environment(\.paletteRegistry) private var palette
     @FocusState private var listFocused: Bool
+    /// Its own, since the list's is still set while this replaces the list.
+    @FocusState private var noMatchesFocused: Bool
     @State private var listHasFocus = false
     @State private var keys = ListKeys()
     @State private var copiedLink = false
+    @State private var showsFilters = false
     @State private var scrollPosition = ScrollPosition()
     @State private var place: ScrollPlace
 
@@ -20,6 +23,7 @@ struct PullRequestsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if model.hasLoaded { filterBar }
             Rectangle()
                 .fill(Color.border)
                 .frame(height: Size.border)
@@ -36,55 +40,40 @@ struct PullRequestsView: View {
                 retryPage: loadPage,
                 open: open,
                 copyLink: copyLink
+            ) + PullRequestPalette.filterActions(
+                model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
             )
         })
+        .onChange(of: showsFilters) { _, shows in
+            guard !shows else { return }
+            if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
+        }
+    }
+
+    private var filterBar: some View {
+        PullRequestFilterBar(
+            filters: model.filters, showsFilters: $showsFilters, toggle: model.toggle,
+            clearGroup: { model.clearFilters(in: $0) }, clear: { model.clearFilters() }
+        )
+        .padding(.horizontal, Spacing.xxl)
+        .padding(.bottom, Spacing.lg)
     }
 
     private var header: some View {
-        HStack(spacing: Spacing.md) {
-            Text("Pull requests")
-                .textStyle(.title)
-                .foregroundStyle(Color.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if model.isRefreshing, model.hasLoaded {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Refreshing")
-            }
-            Spacer(minLength: Spacing.md)
-            status
-            Button(action: refresh) {
-                HStack(spacing: Spacing.xs) {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                    ShortcutHint("⌘R")
-                }
-            }
-            .buttonStyle(.nexus(.secondary))
-            .disabled(model.isRefreshing)
-            .help("Refresh (⌘R)")
-        }
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, Spacing.lg)
-    }
-
-    @ViewBuilder private var status: some View {
-        Group {
-            if copiedLink {
-                Text("Link copied")
-            } else if let lastUpdated = model.lastUpdated {
-                TimelineView(.everyMinute) { _ in
-                    Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
-                }
-            }
-        }
-        .textStyle(.caption)
-        .foregroundStyle(Color.textSecondary)
+        PullRequestsHeader(
+            showsProgress: model.isRefreshing && model.hasLoaded,
+            canRefresh: !model.isRefreshing,
+            lastUpdated: model.lastUpdated,
+            isShowingSaved: model.isShowingSaved,
+            copiedLink: copiedLink,
+            refresh: refresh
+        )
     }
 
     @ViewBuilder private var content: some View {
         if model.hasLoaded {
             VStack(spacing: 0) {
-                if let error = model.error {
+                if let error = model.error ?? model.statusError {
                     GitHubErrorBanner(error: error, retry: refresh)
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
@@ -96,6 +85,13 @@ struct PullRequestsView: View {
                 }
                 if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
+                } else if model.hasNoMatches {
+                    NoMatchingPullRequestsState(filters: model.filters) { model.clearFilters() }
+                        .focusable()
+                        .focused($noMatchesFocused)
+                        .focusEffectDisabled()
+                        .onKeyPress(phases: .down) { handleFilterKey($0) }
+                        .onAppear { noMatchesFocused = true }
                 } else {
                     list
                 }
@@ -163,6 +159,8 @@ struct PullRequestsView: View {
         PullRequestSectionView(
             section: section,
             state: model[section],
+            statuses: model.statuses,
+            statusesFailed: model.statusError != nil,
             selection: model.selection,
             listHasFocus: listHasFocus,
             onOpen: { pr in
@@ -206,8 +204,19 @@ struct PullRequestsView: View {
         }
     }
 
+    private func handleFilterKey(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+        switch press.characters {
+        case "f": showsFilters = true
+        case "F": model.clearFilters()
+        default: return .ignored
+        }
+        return .handled
+    }
+
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+        if handleFilterKey(press) == .handled { return .handled }
         // Then a button in the list has focus, and ↵ is for that.
         if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
@@ -242,16 +251,125 @@ struct PullRequestsView: View {
         }
         if let section = model.sectionToPrefetch { loadPage(of: section) }
         guard let selection = model.selection else { return }
-        // Below the last loaded row, show that more is loading, or why not.
-        if let section = PullRequestSection.allCases.first(where: { model[$0].needsPage && model[$0].rows.last?.id == selection }) {
-            proxy.scrollTo(pageRowID(of: section))
-        } else {
-            proxy.scrollTo(selection)
+        // Below the last loaded row, this also shows that more is loading, or why not.
+        switch place.show(selection, in: sections) {
+        case .inView: break
+        case let .scroll(offset): scrollPosition.scrollTo(y: offset)
+        case .unknown: proxy.scrollTo(selection)
         }
     }
 
     private func pageRowID(of section: PullRequestSection) -> PullRequestSectionView.PageRowID {
         PullRequestSectionView.PageRowID(section: section, start: model[section].list?.next)
+    }
+}
+
+/// The title, the status and Refresh on one line, or the status under the
+/// title when they don't fit, so Refresh is never cut off.
+struct PullRequestsHeader: View {
+    enum Form: CaseIterable {
+        case oneLine, stacked
+    }
+
+    let showsProgress: Bool
+    let canRefresh: Bool
+    let lastUpdated: Date?
+    let isShowingSaved: Bool
+    let copiedLink: Bool
+    let refresh: () -> Void
+    /// Nil for the first form that fits.
+    var form: Form?
+
+    var body: some View {
+        Group {
+            if let form {
+                content(form)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    content(.oneLine)
+                    content(.stacked)
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.xxl)
+        .padding(.vertical, Spacing.lg)
+    }
+
+    private func content(_ form: Form) -> some View {
+        HStack(spacing: Spacing.md) {
+            switch form {
+            case .oneLine:
+                title
+                Spacer(minLength: Spacing.md)
+                status(alignment: .trailing)
+            case .stacked:
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    status(alignment: .leading)
+                }
+                Spacer(minLength: Spacing.md)
+            }
+            refreshButton
+        }
+    }
+
+    /// The progress keeps its place while it's hidden, so the header doesn't
+    /// change form when a refresh starts.
+    private var title: some View {
+        HStack(spacing: Spacing.md) {
+            Text("Pull requests")
+                .textStyle(.title)
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            ZStack {
+                if showsProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Refreshing")
+                }
+            }
+            .frame(width: Size.icon, height: Size.icon)
+        }
+    }
+
+    /// As wide as its widest text, so the header doesn't change form when a
+    /// link is copied.
+    private func status(alignment: Alignment) -> some View {
+        ZStack(alignment: alignment) {
+            Text("Link copied")
+                .opacity(copiedLink ? 1 : 0)
+                .accessibilityHidden(!copiedLink)
+            if let lastUpdated {
+                TimelineView(.everyMinute) { _ in
+                    if isShowingSaved {
+                        Text("Saved list, updated \(lastUpdated, format: .relative(presentation: .named))")
+                    } else {
+                        Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    }
+                }
+                .help(lastUpdated.formatted(date: .abbreviated, time: .shortened))
+                .opacity(copiedLink ? 0 : 1)
+                .accessibilityHidden(copiedLink)
+            }
+        }
+        .textStyle(.caption)
+        .foregroundStyle(Color.textSecondary)
+        .lineLimit(1)
+    }
+
+    private var refreshButton: some View {
+        Button(action: refresh) {
+            HStack(spacing: Spacing.xs) {
+                Label("Refresh", systemImage: "arrow.clockwise")
+                ShortcutHint("⌘R")
+            }
+        }
+        .buttonStyle(.nexus(.secondary))
+        .disabled(!canRefresh)
+        .help("Refresh (⌘R)")
+        .fixedSize()
+        .layoutPriority(1)
     }
 }
 
@@ -267,6 +385,8 @@ private struct PullRequestSectionView: View {
 
     let section: PullRequestSection
     let state: PullRequestsModel.SectionState
+    let statuses: [PullRequest.ID: PullRequestStatus]
+    let statusesFailed: Bool
     let selection: PullRequest.ID?
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
@@ -281,16 +401,16 @@ private struct PullRequestSectionView: View {
                 Text(section.title)
                     .textStyle(.headline)
                     .foregroundStyle(Color.textPrimary)
-                if let list = state.list {
-                    Badge(label: list.countLabel, monospaced: true)
+                if let label = state.countLabel {
+                    Badge(label: label, monospaced: true)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 0) {
-                if state.rows.isEmpty, !state.needsPage {
-                    Text(section.emptyText)
+                if state.rows.isEmpty, state.uncheckedCount == 0, !state.needsPage {
+                    Text(state.isFiltered && state.list?.rows.isEmpty == false ? "None match the filters." : section.emptyText)
                         .textStyle(.body)
                         .foregroundStyle(Color.textSecondary)
                         .padding(.horizontal, Spacing.md)
@@ -298,6 +418,10 @@ private struct PullRequestSectionView: View {
                         .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
                 }
                 rows
+                if state.uncheckedCount > 0, !state.needsPage {
+                    if !state.rows.isEmpty { divider }
+                    UncheckedRow(count: state.uncheckedCount, failed: statusesFailed)
+                }
                 if state.needsPage {
                     if !state.rows.isEmpty { divider }
                     PullRequestPageRow(state: state, load: onLoadPage)
@@ -324,6 +448,7 @@ private struct PullRequestSectionView: View {
                     divider.opacity(index > 0 ? 1 : 0)
                     PullRequestRow(
                         pullRequest: pr,
+                        status: statuses[pr.id],
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },
@@ -341,6 +466,44 @@ private struct PullRequestSectionView: View {
             .fill(Color.border)
             .frame(height: Size.border)
             .padding(.leading, Spacing.md + Size.icon + Spacing.md)
+    }
+}
+
+/// Pull requests the filters leave out until their review and CI status loads.
+private struct UncheckedRow: View {
+    let count: Int
+    let failed: Bool
+
+    var body: some View {
+        let pullRequests = "\(count) pull \(count == 1 ? "request" : "requests")"
+        HStack(spacing: Spacing.md) {
+            ZStack {
+                if failed {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(Color.warning)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .frame(width: Size.icon, height: Size.icon)
+            Text(failed ? "Couldn't check \(pullRequests) against the filters." : "Checking \(pullRequests)…")
+                .textStyle(.caption)
+                .foregroundStyle(Color.textSecondary)
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension PullRequestsModel.SectionState {
+    /// Filtered, the total isn't known until everything loaded.
+    var countLabel: String? {
+        guard let list else { return nil }
+        guard isFiltered else { return list.countLabel }
+        return needsPage || uncheckedCount > 0 ? "\(rows.count) so far" : "\(rows.count)"
     }
 }
 

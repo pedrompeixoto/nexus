@@ -85,14 +85,50 @@ final class FakeLoader: PullRequestLoading {
         var failures: [PullRequestSection: any Error] = [:]
         var held: Set<PullRequestSection> = []
         var requests: [Request] = []
+        var login: String? = "octocat"
+        var statuses: [PullRequest.ID: PullRequestStatus] = [:]
+        var statusFailure: (any Error)?
+        var holdsStatuses = false
+        var holdsToken = false
+        var statusRequests: [[PullRequest.ID]] = []
     }
+
+    /// What a pull request's status is when the test doesn't say.
+    static let defaultStatus = PullRequestStatus(review: .reviewRequired, checks: .passing)
 
     private let state: Mutex<State>
     private let pageSize: Int
 
-    init(mine: [PullRequest] = [], involved: [PullRequest] = [], pageSize: Int = 25) {
-        state = Mutex(State(pullRequests: [.mine: mine, .involved: involved]))
+    init(
+        mine: [PullRequest] = [],
+        involved: [PullRequest] = [],
+        statuses: [PullRequest.ID: PullRequestStatus] = [:],
+        pageSize: Int = 25
+    ) {
+        state = Mutex(State(pullRequests: [.mine: mine, .involved: involved], statuses: statuses))
         self.pageSize = pageSize
+    }
+
+    var statusRequests: [[PullRequest.ID]] { state.withLock { $0.statusRequests } }
+
+    func setLogin(_ login: String?) { state.withLock { $0.login = login } }
+    func setStatus(_ status: PullRequestStatus, of id: PullRequest.ID) { state.withLock { $0.statuses[id] = status } }
+    func failStatuses(with error: (any Error)?) { state.withLock { $0.statusFailure = error } }
+    func holdToken() { state.withLock { $0.holdsToken = true } }
+    func releaseToken() { state.withLock { $0.holdsToken = false } }
+    func holdStatuses() { state.withLock { $0.holdsStatuses = true } }
+    func releaseStatuses() { state.withLock { $0.holdsStatuses = false } }
+
+    func login() async -> String? {
+        state.withLock { $0.login }
+    }
+
+    func statuses(of ids: [PullRequest.ID], token: String) async throws -> [PullRequest.ID: PullRequestStatus] {
+        state.withLock { $0.statusRequests.append(ids) }
+        while state.withLock({ $0.holdsStatuses }) { try await Task.sleep(for: .milliseconds(1)) }
+        if let error = state.withLock({ $0.statusFailure }) { throw error }
+        let known = state.withLock { $0.statuses }
+        return Dictionary(uniqueKeysWithValues: ids.map { ($0, known[$0] ?? Self.defaultStatus) })
     }
 
     var requests: [Request] { state.withLock { $0.requests } }
@@ -120,6 +156,7 @@ final class FakeLoader: PullRequestLoading {
     }
 
     func token() async throws -> String {
+        while state.withLock({ $0.holdsToken }) { try await Task.sleep(for: .milliseconds(1)) }
         if let error = state.withLock({ $0.tokenFailure }) { throw error }
         return "test-token"
     }
@@ -201,8 +238,6 @@ func makePullRequest(
         repository: "o/r",
         author: author,
         isDraft: false,
-        review: .reviewRequired,
-        checks: .passing,
         updatedAt: Date(timeIntervalSince1970: updated)
     )
 }
@@ -323,4 +358,21 @@ final class MemoryStore: SettingsStore, @unchecked Sendable {
     func string(forKey key: String) -> String? { values[key] as? String }
     func data(forKey key: String) -> Data? { values[key] as? Data }
     func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
+
+/// Keeps saved lists in memory, by account.
+final class FakePullRequestCache: PullRequestStoring {
+    private let saved = Mutex<[String: PullRequestSnapshot]>([:])
+
+    init(_ snapshots: [String: PullRequestSnapshot] = [:]) {
+        saved.withLock { $0 = snapshots }
+    }
+
+    func snapshot(for login: String) -> PullRequestSnapshot? { saved.withLock { $0[login] } }
+
+    func load(for login: String) -> PullRequestSnapshot? { snapshot(for: login) }
+
+    func save(_ snapshot: PullRequestSnapshot, for login: String) {
+        saved.withLock { $0[login] = snapshot }
+    }
 }

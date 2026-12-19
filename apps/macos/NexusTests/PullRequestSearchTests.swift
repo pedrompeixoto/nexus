@@ -26,17 +26,28 @@ struct PullRequestDecodingTests {
         #expect(first.author == "octocat")
         #expect(first.url == URL(string: "https://github.com/acme/app/pull/42"))
         #expect(first.isDraft == false)
-        #expect(first.review == .approved)
-        #expect(first.checks == .passing)
         #expect(first.updatedAt == ISO8601DateFormatter().date(from: "2026-12-10T08:30:00Z"))
 
         #expect(rows[1].isDraft)
         #expect(rows[1].author == "ghost")
-        #expect(rows[1].review == .changesRequested)
-        #expect(rows[1].checks == .failing)
+    }
 
-        #expect(rows[2].review == .reviewRequired)
-        #expect(rows[2].checks == CheckStatus.none)
+    @Test func decodesStatusesByPullRequest() throws {
+        let json = """
+            {"data":{"nodes":[\(prNode(id: "PR_1", reviewDecision: "APPROVED", rollup: "SUCCESS")),
+            \(prNode(id: "PR_2", reviewDecision: "CHANGES_REQUESTED", rollup: "FAILURE")),
+            null, {},
+            \(prNode(id: "PR_3", reviewDecision: nil, reviewRequests: 1, rollup: nil))]},
+            "errors":[{"message":"Could not resolve to a node with the global id of 'PR_gone'"}]}
+            """
+        let response = HTTPURLResponse(url: GitHubClient.graphQLEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let result: GraphQLResult<StatusResponse> = try GitHubClient.decode(Data(json.utf8), response: response)
+
+        #expect(result.data.statuses == [
+            "PR_1": PullRequestStatus(review: .approved, checks: .passing),
+            "PR_2": PullRequestStatus(review: .changesRequested, checks: .failing),
+            "PR_3": PullRequestStatus(review: .reviewRequired, checks: .none),
+        ])
     }
 
     @Test(arguments: [
@@ -63,6 +74,15 @@ struct PullRequestDecodingTests {
     func mapsCheckStatus(state: String?, expected: CheckStatus) {
         #expect(CheckStatus(rollupState: state) == expected)
     }
+}
+
+private func statusIDs(of request: URLRequest) -> [String] {
+    struct Body: Decodable {
+        struct Variables: Decodable { let ids: [String] }
+
+        let variables: Variables
+    }
+    return try! JSONDecoder().decode(Body.self, from: request.httpBody!).variables.ids
 }
 
 struct GitHubPullRequestSearchTests {
@@ -154,6 +174,46 @@ struct GitHubPullRequestSearchTests {
         let page = try await search(transport).page(of: .mine, from: PullRequestPageStart(), token: "t")
         #expect(page.partialErrors == ["Resource protected by SAML"])
         #expect(page.pullRequests.isEmpty)
+    }
+
+    /// Asking for them in the search makes it several times slower.
+    @Test func theSearchLeavesOutReviewAndCIStatus() {
+        for field in ["reviewDecision", "reviewRequests", "latestOpinionatedReviews", "statusCheckRollup"] {
+            #expect(!GitHubPullRequestSearch.graphQL.contains(field))
+            #expect(GitHubPullRequestSearch.statusGraphQL.contains(field))
+        }
+    }
+
+    @Test func loadsStatusesForTheGivenPullRequests() async throws {
+        let transport = FakeTransport(json: """
+            {"data":{"nodes":[\(prNode(id: "p1", reviewDecision: "APPROVED", rollup: "PENDING"))]}}
+            """)
+        let statuses = try await search(transport).statuses(of: ["p1"], token: "t")
+
+        #expect(statuses == ["p1": PullRequestStatus(review: .approved, checks: .pending)])
+        #expect(statusIDs(of: transport.recordedRequests[0]) == ["p1"])
+        #expect(transport.recordedRequests[0].value(forHTTPHeaderField: "Authorization") == "bearer t")
+    }
+
+    @Test func splitsStatusesWhenGitHubTimesOut() async throws {
+        let transport = FakeTransport { request in
+            let ids = statusIDs(of: request)
+            if ids.count > 6 { return (Data("<html>502 Bad Gateway</html>".utf8), 502) }
+            let nodes = ids.map { prNode(id: $0, rollup: "SUCCESS") }.joined(separator: ",")
+            return (Data("{\"data\":{\"nodes\":[\(nodes)]}}".utf8), 200)
+        }
+        let ids = (0 ..< 25).map { "p\($0)" }
+
+        let statuses = try await search(transport).statuses(of: ids, token: "t")
+
+        #expect(Set(statuses.keys) == Set(ids))
+        #expect(transport.recordedRequests.map { statusIDs(of: $0).count }.sorted() == [3, 4, 6, 6, 6, 7, 12, 13, 25])
+    }
+
+    @Test func asksForNoStatusesWithoutPullRequests() async throws {
+        let transport = FakeTransport(json: "{}")
+        #expect(try await search(transport).statuses(of: [], token: "t").isEmpty)
+        #expect(transport.recordedRequests.isEmpty)
     }
 
     @Test func passesOnTokenErrors() async {
