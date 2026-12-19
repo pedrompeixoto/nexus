@@ -650,7 +650,10 @@ function render() {
       <span class="badge neutral">Backlog</span><span class="badge accent">In review</span>
       <span class="badge success">${icon('check')}Passing</span><span class="badge warning">Needs review</span>
       <span class="badge error">${icon('x')}Failing</span>
-    </div></section>
+      <span class="badge success" role="img" aria-label="Passing" title="Passing">${icon('check')}</span>
+      <span class="badge error" role="img" aria-label="Failing" title="Failing">${icon('x')}</span>
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last two are icon only, for a row too narrow for the labels. Hover for the label.</p></section>
 
   <section id="code-block">${sectionHead('code-block', 'Code block')}
     <div class="card"><pre class="code-block">{

@@ -49,8 +49,25 @@ struct Badge: View {
     var variant: Variant = .neutral
     var systemImage: String?
     var monospaced = false
+    /// Drops the label, for a row too narrow for it. Only a badge with an
+    /// icon drops it; the label is then its accessible name and tooltip.
+    var iconOnly = false
+
+    private var isIconOnly: Bool { iconOnly && systemImage != nil }
 
     var body: some View {
+        if isIconOnly {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(label))
+                .help(label)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: Spacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
@@ -59,16 +76,17 @@ struct Badge: View {
                     .frame(width: Size.iconSm, height: Size.iconSm)
                     .accessibilityHidden(true)
             }
-            Text(label)
-                .textStyle(monospaced ? .code : .caption, weight: .semibold)
-                .lineLimit(1)
-                .fixedSize()
+            if !isIconOnly {
+                Text(label)
+                    .textStyle(monospaced ? .code : .caption, weight: .semibold)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
         .foregroundStyle(labelColor)
         .padding(.horizontal, Spacing.sm)
         .frame(height: Size.badge)
         .background(Capsule().fill(fill))
-        .accessibilityElement(children: .combine)
     }
 
     private var labelColor: Color {
