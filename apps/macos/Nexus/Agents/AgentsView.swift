@@ -360,25 +360,25 @@ struct AgentsView: View {
             transcript
         case .events:
             AgentEventsView(
-                events: telemetry.events.filter(filter.includes), showsSession: filter == .all, screen: screen, name: name, isSearching: $isSearching,
-                leaveSearch: { listFocused = true }
+                telemetry: telemetry, filter: filter, screen: screen, names: model.sessions.compactMapValues { name($0.id) },
+                isSearching: $isSearching, leaveSearch: { listFocused = true }
             )
+            .equatable()
         case .insights:
             if telemetry.events.isEmpty {
                 noPage("No usage yet", "Cost, tokens and tools add up here while an agent works.", systemImage: "chart.bar")
             } else {
-                AgentInsightsView(
-                    insights: AgentInsights(telemetry.events.lazy.filter(filter.includes), name: agentName), showsMCP: $screen.showsMCP
-                ) { screen.inspected = $0 }
+                AgentInsightsPage(
+                    telemetry: telemetry, filter: filter, screen: screen, names: model.sessions.mapValues(\.displayName)
+                )
+                .equatable()
             }
         }
     }
 
     @ViewBuilder private var transcript: some View {
         let selected = model.selectedSession
-        let newest = telemetry.sessions.filter { model.sessions[$0.key] != nil && !$0.value.turns.isEmpty }
-            .max { $0.value.lastEvent < $1.value.lastEvent }?.key
-        if let key = selected.map({ $0.parentID ?? $0.id }) ?? newest, let session = model.sessions[key],
+        if let key = selected.map({ $0.parentID ?? $0.id }) ?? model.followedSession(in: telemetry.sessions), let session = model.sessions[key],
            let usage = telemetry.sessions[key], !usage.turns.isEmpty {
             AgentTranscriptView(
                 session: session, subagent: selected?.isSubagent == true ? selected : nil, telemetry: usage,
@@ -405,8 +405,6 @@ struct AgentsView: View {
         guard let parent = session.parentID.flatMap({ model.sessions[$0] }) else { return session.displayName }
         return "\(parent.displayName) › \(session.displayName)"
     }
-
-    private func agentName(_ key: String) -> String? { model.sessions[key]?.displayName }
 
     private func openTranscript(_ key: String) {
         model.selection = key

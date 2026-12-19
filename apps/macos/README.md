@@ -406,7 +406,8 @@ Next to the cards are four pages, on the keys 1 to 4:
   subagents. The cat types while its agent works and waves when it needs you.
   Click a desk to open its transcript.
 - **Transcript:** prompts and replies, with the model calls and tools between
-  them. Click a step to see every detail.
+  them. Click a step to see every detail. With nothing selected, it follows the
+  working session that you asked last, until its turn ends.
 - **Raw events:** every event as it arrived. / searches all of its details.
 - **Insights:** cost, tokens, tools, models, agents and the slowest steps. MCP
   calls are added up in one line of the tools. Click it or press m to see each

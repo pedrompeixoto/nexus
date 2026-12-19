@@ -7,7 +7,7 @@ struct AgentTranscriptView: View {
     let session: AgentSession
     let subagent: AgentSession?
     let telemetry: SessionTelemetry
-    /// Nobody selected it, so it's the one with the newest event.
+    /// Nobody selected it, so it's the one the model follows.
     let isFollowing: Bool
     let inspect: (TelemetryEvent) -> Void
 
@@ -26,6 +26,7 @@ struct AgentTranscriptView: View {
                         turn: turn, subagent: subagent?.id, isRunning: turn.id == telemetry.turns.last?.id && session.status == .working,
                         isLast: turn.id == telemetry.turns.last?.id, inspect: inspect
                     )
+                    .equatable()
                 }
             }
             .padding(Spacing.lg)
@@ -52,12 +53,17 @@ struct AgentTranscriptView: View {
     }
 }
 
-private struct TurnView: View {
+private struct TurnView: View, Equatable {
     let turn: AgentTurn
     let subagent: String?
     let isRunning: Bool
     let isLast: Bool
     let inspect: (TelemetryEvent) -> Void
+
+    /// So that an event only builds the turn it belongs to again.
+    static func == (a: Self, b: Self) -> Bool {
+        a.turn == b.turn && a.subagent == b.subagent && a.isRunning == b.isRunning && a.isLast == b.isLast
+    }
 
     /// Nil until the user opens or closes it.
     @State private var isOpen: Bool?
@@ -84,11 +90,13 @@ private struct TurnView: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(isOpen ? "Open" : "Closed")
             if isOpen {
-                ForEach(steps) { step in
-                    Rectangle()
-                        .fill(Color.border)
-                        .frame(height: Size.border)
-                    StepRow(event: step, start: turn.start) { inspect(step) }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(steps) { step in
+                        Rectangle()
+                            .fill(Color.border)
+                            .frame(height: Size.border)
+                        StepRow(event: step, start: turn.start) { inspect(step) }
+                    }
                 }
             }
         }

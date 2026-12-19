@@ -312,6 +312,19 @@ final class AgentsModel {
 
     var needsMeCount: Int { sessions.values.count(where: { $0.status == .needsMe }) }
 
+    /// The session whose transcript shows while none is selected: of those at
+    /// work, the one that the user asked last. The newest event only counts once
+    /// nobody works, since it comes from another session all the time.
+    func followedSession(in telemetry: [String: SessionTelemetry]) -> String? {
+        let working = Set(cards.filter { $0.mood == .working || $0.mood == .needsMe }.map(\.id))
+        func rank(_ key: String, _ usage: SessionTelemetry) -> (Int, Date, String) {
+            guard working.contains(key) else { return (0, usage.lastEvent, key) }
+            return (1, sessions[key]?.turnStartedAt ?? usage.turns.last?.start ?? .distantPast, key)
+        }
+        return telemetry.filter { sessions[$0.key] != nil && !$0.value.turns.isEmpty }
+            .max { rank($0.key, $0.value) < rank($1.key, $1.value) }?.key
+    }
+
     var selectedSession: AgentSession? { selection.flatMap { sessions[$0] } }
 
     private func rows(ended: Bool) -> [AgentRow] {
