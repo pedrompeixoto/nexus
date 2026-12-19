@@ -56,66 +56,6 @@ struct PullRequestsScrollTests {
         #expect(harness.rowCount == 5)
     }
 
-    @Test func theKeyboardSearches() async throws {
-        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 60), pageSize: 12)
-        let harness = try await Harness(loader)
-        harness.scroll(to: 200)
-        try await harness.waitForNothingMore()
-        harness.press("/", keyCode: 44)
-        try await harness.wait { harness.isTyping }
-        // Letters type, also those the list has keys for.
-        for key in ["i", "5"] { harness.press(key, keyCode: 0) }
-        try await harness.wait { harness.model.query.text == "i5" }
-        // Pages load until the matches fill the view.
-        try await harness.wait { harness.contentHeight > harness.viewportHeight + Spacing.xxl && harness.rowCount > 3 }
-        try await harness.waitForNothingMore()
-        #expect(harness.model.rows.allSatisfy { $0.title.contains("i5") })
-        #expect(harness.model.selection == "i5")
-        #expect(harness.isTyping)
-        #expect(harness.offset == 0)
-        // The list moves from the field.
-        harness.press("\u{F701}", keyCode: 125)
-        try await harness.wait { harness.model.selection == "i50" }
-        harness.press("\u{E}", ignoringModifiers: "n", keyCode: 45, modifiers: .control)
-        try await harness.wait { harness.model.selection == "i51" }
-        #expect(harness.model.query.text == "i5")
-
-        // esc leaves the field, then clears the search.
-        harness.press("\u{1B}", keyCode: 53)
-        try await harness.wait { !harness.isTyping }
-        #expect(harness.model.query.text == "i5")
-        harness.press("j", keyCode: 38)
-        try await harness.wait { harness.model.selection == "i52" }
-        harness.press("\u{1B}", keyCode: 53)
-        try await harness.wait { !harness.model.query.isActive }
-        #expect(harness.model.selection == "i52")
-    }
-
-    @Test func typingGoesOnWhenNothingMatches() async throws {
-        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 5), pageSize: 12))
-        harness.press("/", keyCode: 44)
-        try await harness.wait { harness.isTyping }
-        harness.press("z", keyCode: 6)
-        try await harness.wait { harness.model.hasNoMatches }
-        try await harness.waitForNothingMore()
-        #expect(harness.isTyping)
-        harness.press("\u{7F}", keyCode: 51)
-        harness.press("i", keyCode: 34)
-        try await harness.wait { harness.rowCount == 5 }
-        try await harness.waitForNothingMore()
-        #expect(harness.isTyping)
-
-        harness.press("z", keyCode: 6)
-        try await harness.wait { harness.model.hasNoMatches }
-        harness.press("\u{1B}", keyCode: 53)
-        try await harness.wait { !harness.isTyping }
-        harness.press("\u{1B}", keyCode: 53)
-        try await harness.wait { harness.rowCount == 5 }
-        try await harness.waitForNothingMore()
-        harness.press("j", keyCode: 38)
-        try await harness.wait { harness.model.selection == "i1" }
-    }
-
     @Test func theKeyboardReviews() async throws {
         let rows = makePullRequests("i", 3)
         // Without claude, a review fails at once.
@@ -478,6 +418,124 @@ struct PullRequestsScrollTests {
         try await harness.wait { harness.offset < 150 }
     }
 
+    @Test func refreshKeepsTheRowsInPlace() async throws {
+        let all = makePullRequests("i", 30)
+        let loader = FakeLoader(involved: all, pageSize: 12)
+        let harness = try await Harness(loader)
+        harness.scroll(to: 200)
+        try await harness.waitForNothingMore()
+        let before = try harness.snapshot()
+
+        // Three come in above the rows on screen, and the selected one closes.
+        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + all.dropFirst())
+        await harness.model.refresh()
+        #expect(harness.rowCount == 23)
+        try await harness.waitForNothingMore()
+        try harness.expectRowsInPlace(since: before)
+    }
+
+    @Test func refreshAtTheTopShowsTheNewRows() async throws {
+        let loader = FakeLoader(involved: makePullRequests("i", 12), pageSize: 12)
+        let harness = try await Harness(loader)
+        let height = harness.contentHeight
+        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + makePullRequests("i", 12))
+        await harness.model.refresh()
+        try await harness.wait { harness.contentHeight > height }
+        try await harness.waitForNothingMore()
+        #expect(harness.offset == 0)
+        #expect(harness.model.selection == "i0")
+    }
+
+    @Test func movingDownWithTheKeyboardLoadsThePageAndShowsItsProgress() async throws {
+        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
+        let harness = try await Harness(loader)
+        loader.hold(.involved)
+        for _ in 0 ..< 15 { harness.press("j", keyCode: 38) }
+        #expect(harness.model.selection == "i11")
+        try await harness.wait { harness.model[.involved].isLoadingPage }
+        // The page's row is below the last pull request, so showing it
+        // scrolls to within the list's margins of the end.
+        try await harness.wait { harness.distanceToEnd < 2 * Spacing.xxl }
+
+        loader.release(.involved)
+        try await harness.wait { harness.rowCount == 23 }
+        harness.press("j", keyCode: 38)
+        #expect(harness.model.selection == "i12")
+    }
+}
+
+/// Typing in the search field. `test_app.sh` runs these with all the other
+/// tests: with only the scroll tests, xcodebuild takes 13 seconds to finish
+/// after a test that typed.
+@MainActor
+@Suite(.serialized)
+struct PullRequestsTypingTests {
+    @Test func theKeyboardSearches() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 60), pageSize: 12)
+        let harness = try await Harness(loader)
+        harness.scroll(to: 200)
+        try await harness.waitForNothingMore()
+        harness.press("/", keyCode: 44)
+        try await harness.wait { harness.isTyping }
+        // Letters type, also those the list has keys for.
+        for key in ["i", "5"] { harness.press(key, keyCode: 0) }
+        try await harness.wait { harness.model.query.text == "i5" }
+        // Pages load until the matches fill the view.
+        try await harness.wait { harness.contentHeight > harness.viewportHeight + Spacing.xxl && harness.rowCount > 3 }
+        try await harness.waitForNothingMore()
+        #expect(harness.model.rows.allSatisfy { $0.title.contains("i5") })
+        #expect(harness.model.selection == "i5")
+        #expect(harness.isTyping)
+        #expect(harness.offset == 0)
+        // The list moves from the field.
+        harness.press("\u{F701}", keyCode: 125)
+        try await harness.wait { harness.model.selection == "i50" }
+        harness.press("\u{E}", ignoringModifiers: "n", keyCode: 45, modifiers: .control)
+        try await harness.wait { harness.model.selection == "i51" }
+        #expect(harness.model.query.text == "i5")
+
+        // esc leaves the field, then clears the search.
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.isTyping }
+        #expect(harness.model.query.text == "i5")
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i52" }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.model.query.isActive }
+        #expect(harness.model.selection == "i52")
+    }
+
+    @Test func typingGoesOnWhenNothingMatches() async throws {
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 5), pageSize: 12))
+        harness.press("/", keyCode: 44)
+        try await harness.wait { harness.isTyping }
+        harness.press("z", keyCode: 6)
+        try await harness.wait { harness.model.hasNoMatches }
+        try await harness.waitForNothingMore()
+        #expect(harness.isTyping)
+        harness.press("\u{7F}", keyCode: 51)
+        harness.press("i", keyCode: 34)
+        try await harness.wait { harness.rowCount == 5 }
+        try await harness.waitForNothingMore()
+        #expect(harness.isTyping)
+
+        harness.press("z", keyCode: 6)
+        try await harness.wait { harness.model.hasNoMatches }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.isTyping }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { harness.rowCount == 5 }
+        try await harness.waitForNothingMore()
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+    }
+}
+
+/// Whether moving the selection scrolls all of the selected row into view. Apart
+/// from the tests above, so `test_app.sh` can run both at the same time.
+@MainActor
+@Suite(.serialized)
+struct PullRequestsSelectionScrollTests {
     @Test func movingOneRowAtATimeShowsTheWholeSelectedRow() async throws {
         let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 22), pageSize: 25)
         let harness = try await Harness(loader)
@@ -531,51 +589,6 @@ struct PullRequestsScrollTests {
         for _ in 0 ..< 2 { harness.press("g", keyCode: 5) }
         try await harness.waitForNothingMore()
         try harness.expectWholeSelectedRow("after gg")
-    }
-
-    @Test func refreshKeepsTheRowsInPlace() async throws {
-        let all = makePullRequests("i", 30)
-        let loader = FakeLoader(involved: all, pageSize: 12)
-        let harness = try await Harness(loader)
-        harness.scroll(to: 200)
-        try await harness.waitForNothingMore()
-        let before = try harness.snapshot()
-
-        // Three come in above the rows on screen, and the selected one closes.
-        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + all.dropFirst())
-        await harness.model.refresh()
-        #expect(harness.rowCount == 23)
-        try await harness.waitForNothingMore()
-        try harness.expectRowsInPlace(since: before)
-    }
-
-    @Test func refreshAtTheTopShowsTheNewRows() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 12), pageSize: 12)
-        let harness = try await Harness(loader)
-        let height = harness.contentHeight
-        loader.set(.involved, makePullRequests("new", 3, newest: 20000) + makePullRequests("i", 12))
-        await harness.model.refresh()
-        try await harness.wait { harness.contentHeight > height }
-        try await harness.waitForNothingMore()
-        #expect(harness.offset == 0)
-        #expect(harness.model.selection == "i0")
-    }
-
-    @Test func movingDownWithTheKeyboardLoadsThePageAndShowsItsProgress() async throws {
-        let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
-        let harness = try await Harness(loader)
-        loader.hold(.involved)
-        for _ in 0 ..< 15 { harness.press("j", keyCode: 38) }
-        #expect(harness.model.selection == "i11")
-        try await harness.wait { harness.model[.involved].isLoadingPage }
-        // The page's row is below the last pull request, so showing it
-        // scrolls to within the list's margins of the end.
-        try await harness.wait { harness.distanceToEnd < 2 * Spacing.xxl }
-
-        loader.release(.involved)
-        try await harness.wait { harness.rowCount == 23 }
-        harness.press("j", keyCode: 38)
-        #expect(harness.model.selection == "i12")
     }
 }
 
