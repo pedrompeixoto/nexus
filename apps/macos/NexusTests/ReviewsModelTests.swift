@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import Nexus
 
-/// Runs real Git against repositories in a temp folder, and a script in place
-/// of `claude` that writes down how it was run.
+/// Runs real Git against repositories in a temp folder, without Terminal and
+/// with a script in place of `claude` that writes down how it was run and runs
+/// the hooks from its settings.
 /// One at a time, because many at once keep a small CI runner from the tests
 /// that measure time.
 @MainActor
@@ -13,10 +14,37 @@ struct ReviewsModelTests {
     private let store = MemoryStore()
     private let terminals = TerminalSettings.fake(installed: TerminalApp.supported)
     private let recorder = AlertRecorder()
+    private let sessions = Sessions()
     private let pr = PullRequest(
         id: "pr", number: 7, title: "Add b", url: URL(string: "https://github.com/acme/app/pull/7")!, repository: "acme/app",
         author: "someone", isDraft: false, updatedAt: Date(timeIntervalSince1970: 1)
     )
+
+    /// In place of Terminal.
+    @MainActor private final class Sessions {
+        var processes: [Process] = []
+        var scripts: [String] = []
+        var openedIn: [TerminalApp] = []
+        var shown: [TerminalApp] = []
+        var opens = true
+        var status: AgentStatus?
+        var time = Date(timeIntervalSince1970: 1000)
+
+        func open(_ script: URL, in terminal: TerminalApp, environment: [String: String]) {
+            scripts.append((try? String(contentsOf: script, encoding: .utf8)) ?? "")
+            openedIn.append(terminal)
+            guard opens else { return }
+            let process = Process()
+            process.executableURL = script
+            process.environment = environment
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            processes.append(process)
+        }
+
+        isolated deinit { for process in processes where process.isRunning { process.terminate() } }
+    }
 
     private var root: URL { fixture.root }
     private var clone: URL { fixture.clone }
@@ -65,7 +93,7 @@ struct ReviewsModelTests {
         let model = model()
         model.start(pr)
         #expect(model["pr"]?.status == .preparing)
-        await model.settle()
+        try await untilDone(model)
 
         let review = try #require(model["pr"])
         #expect(review.status == .ready)
@@ -85,7 +113,7 @@ struct ReviewsModelTests {
         try installClaude()
         let model = model()
         model.start(pr)
-        await model.settle()
+        try await untilDone(model)
         #expect(recorder.alerts.count == 1)
         let alert = try #require(recorder.alerts.first)
         #expect(alert.title == "Review ready")
@@ -99,7 +127,7 @@ struct ReviewsModelTests {
         try installClaude()
         let first = model()
         first.start(pr)
-        await first.settle()
+        try await untilDone(first)
         let finding = try #require(first["pr"]?.findings?.first)
         #expect(first["pr"]?.findings?.count == 1)
         #expect(finding.location == "b.txt:1")
@@ -120,7 +148,7 @@ struct ReviewsModelTests {
         try installClaude(drafting: drafting)
         let model = model()
         model.start(pr)
-        await model.settle()
+        try await untilDone(model)
         #expect(model["pr"]?.status == .ready)
         #expect(model["pr"]?.findings?.map(\.reply) == ["Findings"])
         #expect(recorder.alerts.count == 1)
@@ -130,7 +158,7 @@ struct ReviewsModelTests {
         try installClaude()
         let first = model()
         first.start(pr)
-        await first.settle()
+        try await untilDone(first)
         let review = try #require(first["pr"])
         first.update(try #require(review.findings?.first?.id), of: "pr", run: review.runID) { $0.status = .posting }
         let finding = try #require(model()["pr"]?.findings?.first)
@@ -144,15 +172,14 @@ struct ReviewsModelTests {
         #expect(ReviewAlerts.pullRequest(fromAlertURL: AgentsModel.alertURL(for: id)) == nil)
     }
 
-    @Test func aPullRequestsHooksAndSkillsDontRun() async throws {
+    @Test func makingTheWorktreeRunsNoGitHookAndTheClonesSkillIsUsed() async throws {
         try installClaude()
         let model = model()
         model.start(pr)
-        await model.settle()
+        try await untilDone(model)
         let review = try #require(model["pr"])
         #expect(!FileManager.default.fileExists(atPath: hookRan.path))
         let arguments = try recorded("arguments", review).split(separator: "\n").map(String.init)
-        #expect(arguments.contains("--restricted"))
         let plugin = try #require(arguments.firstIndex(of: "--plugin-dir").map { arguments[$0 + 1] })
         let skill = try String(contentsOfFile: "\(plugin)/skills/review/SKILL.md", encoding: .utf8)
         #expect(skill == "The clone's skill")
@@ -165,14 +192,31 @@ struct ReviewsModelTests {
         #expect(FileManager.default.fileExists(atPath: hookRan.path))
     }
 
-    @Test func gitInTheReviewCantPush() async throws {
-        try installClaude()
+    @Test func aReviewWhoseSubagentsStillRunIsntReady() async throws {
+        try installClaude(then: "\(Self.stop(waiting: true)); while [ ! -f \"$out/go\" ]; do sleep 0.05; done; \(Self.stop()); exec sleep 600")
         let model = model()
         model.start(pr)
-        await model.settle()
-        let review = try #require(model["pr"])
-        #expect(try recorded("push", review) != "0")
-        #expect(try git("for-each-ref", "refs/heads/from-review", in: remote).isEmpty)
+        try await until { self.file("last-turn.json", model) != nil }
+        model.tick()
+        #expect(model["pr"]?.status == .reviewing)
+        #expect(model.isReviewing(sessionID: try #require(model["pr"]?.sessionID)))
+        try write("", to: folder(model).appendingPathComponent("go"))
+        try await untilDone(model)
+        #expect(model["pr"]?.status == .ready)
+        #expect(!model.isReviewing(sessionID: try #require(model["pr"]?.sessionID)))
+    }
+
+    @Test func saysWhenTheSessionNeedsTheUser() async throws {
+        try installClaude(then: "exec sleep 600")
+        let model = model()
+        model.start(pr)
+        try await waitForAgent(model)
+        sessions.status = .needsMe
+        model.tick()
+        #expect(model["pr"]?.needsUser == true)
+        sessions.status = .working
+        model.tick()
+        #expect(model["pr"]?.needsUser == nil)
     }
 
     @Test func aReviewRunsOnceAtATime() async throws {
@@ -182,10 +226,10 @@ struct ReviewsModelTests {
         let run = model["pr"]?.runID
         model.start(pr)
         #expect(model["pr"]?.runID == run)
-        await model.settle()
+        try await untilDone(model)
         model.start(pr)
         #expect(model["pr"]?.runID != run)
-        await model.settle()
+        try await untilDone(model)
         #expect(model["pr"]?.status == .ready)
         // The first review's worktree went with it.
         #expect(try worktreeCount() == 2)
@@ -199,12 +243,12 @@ struct ReviewsModelTests {
         try await waitForAgent(model)
         #expect(model["pr"]?.status == .reviewing)
         let review = try #require(model["pr"])
-        let pid = try #require(Int32(recorded("pid", review)))
+        let process = try #require(review.process)
 
         model.remove("pr")
         #expect(model["pr"] == nil)
         await model.settle()
-        #expect(kill(pid, 0) != 0)
+        #expect(!process.isRunning)
         #expect(!FileManager.default.fileExists(atPath: try #require(review.worktree)))
         #expect(try worktreeCount() == 1)
         #expect(try cloneState() == before)
@@ -223,17 +267,55 @@ struct ReviewsModelTests {
         #expect(try runFolders().isEmpty)
     }
 
-    @Test func aFailedAgentSaysWhy() async throws {
-        try installClaude(then: "echo 'Credit balance is too low' >&2; exit 3")
+    @Test func aSessionClosedTooEarlyCanGoOn() async throws {
+        try installClaude(then: "exit 0")
+        let model = model()
+        model.start(pr)
+        try await untilDone(model)
+        #expect(model["pr"]?.problem == .sessionEnded)
+        #expect(model["pr"]?.fix == .openSession)
+        #expect(model.notice?.problem == .sessionEnded)
+        #expect(recorder.alerts.isEmpty)
+
+        let sessionID = try #require(model["pr"]?.sessionID)
+        try installClaude()
+        model.openSession("pr")
+        #expect(model.notice == nil)
+        #expect(sessions.scripts.last?.contains("'--resume' '\(sessionID)'") == true)
+        try await untilDone(model)
+        #expect(model["pr"]?.status == .ready)
+    }
+
+    /// Such as when the user doesn't trust the folder.
+    @Test func aSessionThatNeverGotItsPromptStartsOver() async throws {
+        try installClaude(starting: "exit 0")
+        let model = model()
+        model.start(pr)
+        try await untilDone(model)
+        #expect(model["pr"]?.problem == .sessionEnded)
+        let first = model["pr"]?.sessionID
+        try installClaude()
+        model.openSession("pr")
+        try await untilDone(model)
+        #expect(model["pr"]?.status == .ready)
+        #expect(model["pr"]?.sessionID != first)
+        #expect(sessions.scripts.last?.contains("/repo:review 7") == true)
+    }
+
+    @Test func aTerminalThatDoesntOpenTheSessionFailsTheReview() async throws {
+        try installClaude()
+        sessions.opens = false
         let model = model()
         model.start(pr)
         await model.settle()
-        #expect(model["pr"]?.problem == .agentFailed(status: 3, detail: "Credit balance is too low"))
-        #expect(model["pr"]?.fix == .openSession)
-        #expect(model.notice?.problem == model["pr"]?.problem)
-        #expect(recorder.alerts.isEmpty)
-        model.dismissNotice()
-        #expect(model.notice == nil)
+        model.tick()
+        #expect(model["pr"]?.status == .reviewing)
+        sessions.time += ReviewsModel.openTimeout + 1
+        model.tick()
+        guard case .couldNotStart = model["pr"]?.problem else {
+            Issue.record("\(String(describing: model["pr"]?.status))")
+            return
+        }
     }
 
     // MARK: What's missing
@@ -256,12 +338,14 @@ struct ReviewsModelTests {
         })
         first.start(pr)
         first.start(pr)
+        // Until the folder is chosen and the session opened.
         await first.settle()
+        try await untilDone(first)
         #expect(first["pr"]?.status == .ready)
 
         let second = model(folder: nil, choose: { asked.append($0); return nil })
         second.start(pr)
-        await second.settle()
+        try await untilDone(second)
         #expect(second["pr"]?.status == .ready)
         #expect(asked == ["acme/app"])
     }
@@ -311,86 +395,132 @@ struct ReviewsModelTests {
 
     // MARK: Afterwards
 
-    @Test func openingTheSessionKeepsTheRestrictions() async throws {
+    @Test func openingTheSessionShowsItUntilItWasClosed() async throws {
         try installClaude()
-        var opened: [URL] = []
-        let model = model(openTerminal: { script, _ in opened.append(script) })
+        terminals.current = .ghostty
+        let model = model()
         model.start(pr)
-        await model.settle()
+        try await untilDone(model)
+        // The session stays open after the review, also when another terminal is chosen.
+        terminals.current = .iTerm
         model.openSession("pr")
-        let script = try String(contentsOf: #require(opened.first), encoding: .utf8)
+        #expect(sessions.shown == [.ghostty])
+        #expect(sessions.openedIn == [.ghostty])
+
         let review = try #require(model["pr"])
+        review.process?.signal(SIGKILL)
+        try await until { review.process?.isRunning != true }
+        model.openSession("pr")
+        #expect(sessions.openedIn == [.ghostty, .iTerm])
+        #expect(model["pr"]?.status == .ready)
+        #expect(model["pr"]?.findings == review.findings)
+        let script = try #require(sessions.scripts.last)
         #expect(script.contains("'--resume' '\(try #require(review.sessionID))'"))
-        #expect(script.contains("'--restricted'"))
-        #expect(script.contains("'Bash(git push *)'"))
-        #expect(script.contains(ReviewCommand.blockedPushScheme))
         #expect(script.contains("cd '\(try #require(review.worktree))'"))
+        model.remove("pr")
+        await model.settle()
     }
 
-    @Test func theSessionOpensInTheTerminalChosenNow() async throws {
+    @Test func removingAFinishedReviewClosesItsSession() async throws {
         try installClaude()
-        var opened: [TerminalApp] = []
-        let model = model(openTerminal: { opened.append($1) })
+        let model = model()
         model.start(pr)
+        try await untilDone(model)
+        let process = try #require(model["pr"]?.process)
+        #expect(process.isRunning)
+        model.remove("pr")
         await model.settle()
-        model.openSession("pr")
-        terminals.current = .ghostty
-        model.openSession("pr")
-        #expect(opened == [.terminal, .ghostty])
+        #expect(!process.isRunning)
+        #expect(try runFolders().isEmpty)
     }
 
     @Test func reviewsAreKeptBetweenLaunches() async throws {
         try installClaude()
         let first = model()
         first.start(pr)
-        await first.settle()
+        try await untilDone(first)
         #expect(model()["pr"] == first["pr"])
     }
 
-    @Test func quittingStopsTheAgentAndKeepsTheWorktree() async throws {
-        try installClaude(then: "exec sleep 600")
+    @Test func theSessionGoesOnWhenNexusQuits() async throws {
+        try installClaude(then: "while [ ! -f \"$out/go\" ]; do sleep 0.05; done; \(Self.stop()); exec sleep 600")
         let first = model()
         first.start(pr)
         try await waitForAgent(first)
-        let pid = try #require(Int32(recorded("pid", first["pr"])))
         first.stopForQuit()
         await first.settle()
-        #expect(kill(pid, 0) != 0)
 
         let next = model()
-        #expect(next["pr"]?.problem == .interrupted)
-        #expect(next["pr"]?.canOpenSession == true)
+        #expect(next["pr"]?.status == .reviewing)
+        try write("", to: folder(next).appendingPathComponent("go"))
+        try await untilDone(next)
+        #expect(next["pr"]?.status == .ready)
         next.remove("pr")
         await next.settle()
         #expect(try worktreeCount() == 1)
         #expect(try runFolders().isEmpty)
     }
 
-    // MARK: - Helpers
+    /// Also when the session was closed meanwhile, so there's nothing left to wait for.
+    @Test func quittingWhileDraftingDraftsAgain() async throws {
+        try installClaude(then: Self.stop(), drafting: "touch \"$(dirname \"$PWD\")/drafting\"; exec sleep 600")
+        let first = model()
+        first.start(pr)
+        try await until { first.tick(); return self.file("drafting", first) != nil && first["pr"]?.openedAt == nil }
+        first.stopForQuit()
+        await first.settle()
+        #expect(first["pr"]?.status == .reviewing)
 
-    private func model(
-        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { _, _ in }
-    ) -> ReviewsModel {
-        model(folder: clone, openTerminal: openTerminal)
+        try installClaude()
+        let next = model()
+        try await untilDone(next)
+        #expect(next["pr"]?.findings?.map(\.reply) == ["Say three."])
     }
 
-    private func model(
-        folder: URL?,
-        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { _, _ in },
-        choose: @escaping @MainActor (String) -> URL? = { _ in nil }
-    ) -> ReviewsModel {
+    /// Nexus ran it itself then, and it ended when Nexus did.
+    @Test func aReviewFromBeforeTheyRanInATerminalCanBeOpened() async throws {
+        try installClaude()
+        let first = model()
+        first.start(pr)
+        try await untilDone(first)
+        var old = try #require(first["pr"])
+        old.process?.signal(SIGKILL)
+        (old.status, old.terminal, old.openedAt, old.process) = (.reviewing, nil, nil, nil)
+        try JSONEncoder().encode([old]).write(to: reviewsRoot.appendingPathComponent("reviews.json"))
+
+        let next = model()
+        #expect(next["pr"]?.problem == .interrupted)
+        next.openSession("pr")
+        #expect(sessions.scripts.last?.contains("'--resume' '\(try #require(old.sessionID))'") == true)
+        next.remove("pr")
+        await next.settle()
+    }
+
+    // MARK: - Helpers
+
+    private func model() -> ReviewsModel { model(folder: clone) }
+
+    private func model(folder: URL?, choose: @escaping @MainActor (String) -> URL? = { _ in nil }) -> ReviewsModel {
         if let folder {
             store.set(try? JSONEncoder().encode(["acme/app": folder.path]), forKey: CloneFolders.key)
         }
         return ReviewsModel(
             root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }), terminals: terminals, alerts: recorder,
-            environment: environment, fallbackDirectories: [], openTerminal: openTerminal
+            sessionStatus: { [sessions] _ in sessions.status }, environment: environment, fallbackDirectories: [],
+            openTerminal: { [sessions, environment] in sessions.open($0, in: $1, environment: environment) },
+            showTerminal: { [sessions] in sessions.shown.append($0) }, now: { [sessions] in sessions.time }
         )
+    }
+
+    /// Ends a turn, as the shell command of the script in place of `claude`.
+    private static func stop(waiting: Bool = false) -> String {
+        #"hook Stop '{"last_assistant_message":"Findings","background_tasks":["# + (waiting ? #"{"id":"1"}"# : "") + "]}'"
     }
 
     /// Writes down how it was run next to its worktree, then runs `then`.
     private func installClaude(
-        then: String = "echo Findings",
+        starting: String = "",
+        then: String = "\(stop()); exec sleep 600",
         drafting: String = #"echo '{"structured_output":{"findings":[{"file":"b.txt","line":1,"severity":"important","problem":"Two","reply":"Say three."}]}}'"#
     ) throws {
         let claude = root.appendingPathComponent("bin/claude")
@@ -398,27 +528,47 @@ struct ReviewsModelTests {
             #!/bin/sh
             case " $* " in *" --fork-session "*) cat > /dev/null; \(drafting); exit;; esac
             out="$(dirname "$PWD")"
+            hook() { printf '%s' "$2" | sh -c "$(plutil -extract "hooks.$1.0.hooks.0.command" raw -o - "$out/settings.json")"; }
+            \(starting)
             pwd > "$out/pwd"
             git rev-parse HEAD > "$out/head"
             printf '%s\\n' "$@" > "$out/arguments"
-            cat > "$out/prompt"
-            git push -q origin HEAD:refs/heads/from-review 2> "$out/push-error"
-            echo $? > "$out/push"
-            echo $$ > "$out/pid.new" && mv "$out/pid.new" "$out/pid"
+            for prompt; do :; done
+            printf '%s' "$prompt" > "$out/prompt"
+            hook UserPromptSubmit '{}'
             \(then)
             """, to: claude)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
     }
 
-    /// Until the script has written down everything.
+    /// Until the script has written down everything, and Nexus has seen it run.
     private func waitForAgent(_ model: ReviewsModel) async throws {
-        func isRunning() -> Bool {
-            guard let worktree = model["pr"]?.worktree else { return false }
-            let pid = URL(fileURLWithPath: worktree).deletingLastPathComponent().appendingPathComponent("pid")
-            return FileManager.default.fileExists(atPath: pid.path)
+        try await until { model.tick(); return self.file("started", model) != nil && model["pr"]?.process != nil }
+    }
+
+    /// Until the review is ready or failed.
+    private func untilDone(_ model: ReviewsModel) async throws {
+        try await until { model.tick(); return model["pr"]?.isRunning != true }
+        await model.settle()
+    }
+
+    /// Fails after a time no machine should need, so a slow one only waits longer.
+    private func until(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(60)
+        while !condition() {
+            try #require(ContinuousClock.now < end, sourceLocation: sourceLocation)
+            try await Task.sleep(for: .milliseconds(10))
         }
-        for _ in 0 ..< 3000 where !isRunning() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(isRunning())
+    }
+
+    private func folder(_ model: ReviewsModel) throws -> URL {
+        URL(fileURLWithPath: try #require(model["pr"]?.worktree)).deletingLastPathComponent()
+    }
+
+    private func file(_ name: String, _ model: ReviewsModel) -> URL? {
+        guard let worktree = model["pr"]?.worktree else { return nil }
+        let file = URL(fileURLWithPath: worktree).deletingLastPathComponent().appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
     private func recorded(_ name: String, _ review: Review?) throws -> String {

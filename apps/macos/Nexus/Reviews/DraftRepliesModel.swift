@@ -34,7 +34,7 @@ final class DraftRepliesModel {
     var review: Review? { reviews[id] }
     var findings: [ReviewFinding] { review?.findings ?? [] }
     /// The one the session would open in.
-    var terminal: TerminalApp { reviews.terminals.current }
+    var terminal: TerminalApp { review?.openTerminal ?? reviews.terminals.current }
     var selected: ReviewFinding? { findings.first { $0.id == selection } }
 
     var hasNewCommits: Bool {

@@ -2,9 +2,14 @@ import Foundation
 import Observation
 
 /// Runs local reviews of pull requests with Claude Code: one at a time per
-/// pull request, each in a worktree of its own made from the user's clone.
+/// pull request, each in a terminal and in a worktree of its own made from the
+/// user's clone.
 @Observable
 final class ReviewsModel {
+    /// How often it looks at the sessions.
+    static let tickInterval: Duration = .seconds(2)
+    /// How long the terminal gets to start a session.
+    static let openTimeout: TimeInterval = 60
     /// How long a stopped agent gets to exit before it's killed.
     static let stopGrace: Duration = .seconds(5)
     /// Then the review is ready without the agent's drafts.
@@ -28,25 +33,32 @@ final class ReviewsModel {
     /// Nil keeps everything in memory, for tests, which can also pass reviews to show.
     @ObservationIgnored let root: URL?
     @ObservationIgnored private let alerts: (any AlertDelivering)?
+    @ObservationIgnored private let sessionStatus: @MainActor (_ sessionID: String) -> AgentStatus?
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let locator: ClaudeLocator
     @ObservationIgnored private let workspace: ReviewWorkspace
     @ObservationIgnored private let openTerminal: @MainActor (URL, TerminalApp) -> Void
+    @ObservationIgnored private let showTerminal: @MainActor (TerminalApp) -> Void
     @ObservationIgnored private let now: () -> Date
     /// Pull requests whose folder the user is choosing.
     @ObservationIgnored private var asking: Set<PullRequest.ID> = []
     @ObservationIgnored private var preparing: [UUID: Task<URL?, Never>] = [:]
-    @ObservationIgnored private var agents: [UUID: ReviewAgent] = [:]
+    /// Reviews whose replies are being written, and the agent that does it.
+    @ObservationIgnored private var drafting: Set<UUID> = []
+    @ObservationIgnored private var drafters: [UUID: ReviewAgent] = [:]
     @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
 
+    /// `sessionStatus` is what the Agents screen knows about a session.
     init(
         root: URL?,
         clones: CloneFolders,
         terminals: TerminalSettings,
         alerts: (any AlertDelivering)? = nil,
+        sessionStatus: @escaping @MainActor (_ sessionID: String) -> AgentStatus? = { _ in nil },
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fallbackDirectories: [String]? = nil,
         openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { $1.open($0) },
+        showTerminal: @escaping @MainActor (TerminalApp) -> Void = { $0.show() },
         now: @escaping () -> Date = Date.init,
         showing reviews: [Review] = []
     ) {
@@ -54,12 +66,14 @@ final class ReviewsModel {
         self.clones = clones
         self.terminals = terminals
         self.alerts = alerts
+        self.sessionStatus = sessionStatus
         self.environment = environment
         locator = ClaudeLocator(environment: environment, fallbackDirectories: fallbackDirectories)
         var gitEnvironment = environment
         gitEnvironment["GIT_TERMINAL_PROMPT"] = "0"
         workspace = ReviewWorkspace(environment: gitEnvironment)
         self.openTerminal = openTerminal
+        self.showTerminal = showTerminal
         self.now = now
         self.reviews = loadReviews().merging(reviews.map { ($0.id, $0) }) { $1 }
     }
@@ -67,6 +81,11 @@ final class ReviewsModel {
     static var defaultRoot: URL { AgentPaths.folder.appendingPathComponent("Reviews", isDirectory: true) }
 
     subscript(pullRequest: PullRequest.ID) -> Review? { reviews[pullRequest] }
+
+    /// Whether Nexus says itself when the session's review is ready.
+    func isReviewing(sessionID: String) -> Bool {
+        reviews.values.contains { $0.sessionID == sessionID && $0.status == .reviewing }
+    }
 
     // MARK: - Actions
 
@@ -114,7 +133,8 @@ final class ReviewsModel {
         ask(for: review, claude: claude)
     }
 
-    /// Stops a running review, or removes a finished one, and deletes its worktree.
+    /// Stops a running review, or removes a finished one. Ends its session and
+    /// deletes its worktree.
     func remove(_ id: PullRequest.ID) {
         guard let review = reviews.removeValue(forKey: id) else { return }
         if notice?.reviewID == id { notice = nil }
@@ -137,47 +157,42 @@ final class ReviewsModel {
         notice = nil
     }
 
-    /// Opens the agent's session in the chosen terminal, in the review's worktree and
-    /// with the same restrictions.
+    /// Brings the review's session to the front, or opens it again in the chosen
+    /// terminal if it was closed.
     func openSession(_ id: PullRequest.ID) {
-        guard let review = reviews[id], review.canOpenSession, let sessionID = review.sessionID,
-              let worktree = review.worktree, let directory = directory(for: review.runID)
-        else { return }
+        // It may have been closed just now.
+        if let review = reviews[id] { check(review) }
+        guard let review = reviews[id], review.canOpenSession, let worktree = review.worktree else { return }
+        if let terminal = review.openTerminal {
+            showTerminal(terminal)
+            return
+        }
+        guard FileManager.default.fileExists(atPath: worktree) else {
+            notice = Notice(
+                reviewID: id, repository: review.target.repository, number: review.target.number,
+                problem: .couldNotStart("The review's worktree is gone: \(worktree). Review the pull request again.")
+            )
+            return
+        }
         guard let claude = locator.claude() else {
             notice = Notice(reviewID: id, repository: review.target.repository, number: review.target.number, problem: .claudeMissing)
             return
         }
-        let command = ReviewCommand(
-            claude: claude, pullRequest: review.target, sessionID: sessionID,
-            skill: review.skill ?? ReviewCommand.defaultSkill, settingsFile: directory.appendingPathComponent("settings.json"),
-            plugin: Self.plugin(in: directory)
-        )
-        let script = directory.appendingPathComponent("open-in-terminal.command")
-        do {
-            try writeSettings(to: command.settingsFile)
-            try TerminalScript(
-                arguments: [claude.path] + command.resumeArguments, folder: worktree,
-                environment: ReviewCommand.environment(environment, path: locator.path), base: environment
-            ).write(to: script)
-        } catch {
-            notice = Notice(
-                reviewID: id, repository: review.target.repository, number: review.target.number,
-                problem: .couldNotStart("Can't write \(script.path): \(error.localizedDescription)")
-            )
-            return
-        }
-        openTerminal(script, terminals.current)
+        open(review, claude: claude)
     }
 
-    /// Nexus is quitting: stops the agents, and keeps the worktrees, so the
-    /// reviews can be opened or removed after the next launch.
+    /// Nexus is quitting. Sessions go on in their terminal, and a review that's
+    /// still being prepared can be retried after the next launch.
     func stopForQuit() {
-        for (id, review) in reviews where review.isRunning {
+        for (id, review) in reviews where review.status == .preparing {
             preparing[review.runID]?.cancel()
-            agents[review.runID]?.terminate()
             reviews[id]?.status = .failed(.interrupted)
             reviews[id]?.finishedAt = now()
         }
+        // The next launch drafts the replies again.
+        drafters.values.forEach { $0.terminate() }
+        drafters = [:]
+        drafting = []
         save()
     }
 
@@ -186,6 +201,66 @@ final class ReviewsModel {
         while let task = pending.values.first ?? preparing.values.first.map({ task in Task { _ = await task.value } }) {
             await task.value
         }
+    }
+
+    // MARK: - Watching
+
+    func run() async {
+        while !Task.isCancelled {
+            tick()
+            try? await Task.sleep(for: Self.tickInterval)
+        }
+    }
+
+    /// Sees which sessions started, ended, or are done with their review.
+    func tick() {
+        for review in reviews.values where review.openedAt != nil || review.status == .reviewing { check(review) }
+    }
+
+    private func check(_ before: Review) {
+        var review = before
+        let directory = directory(for: review)
+        // Nil if it ended before Nexus quit, while the replies were drafted.
+        var didEnd = review.openedAt == nil
+        var didStart = true
+        if didEnd {
+            // Nothing left to look at.
+        } else if let process = review.process {
+            didEnd = !process.isRunning
+        } else if let pid = Self.processID(in: directory) {
+            // Nil for one too short to be seen running, such as when the folder wasn't trusted.
+            review.process = ProcessIdentity(pid: pid)
+            didEnd = review.process == nil
+        } else if let openedAt = review.openedAt, now().timeIntervalSince(openedAt) > Self.openTimeout {
+            didEnd = true
+            didStart = false
+        }
+        let terminal = (review.terminal ?? .terminal).name
+        if didEnd { Self.close(&review) }
+
+        guard review.status == .reviewing, !drafting.contains(review.runID) else {
+            if review != before { update(review) }
+            return
+        }
+        // After looking at the process, so a turn that ended just before it did isn't missed.
+        if let turn = ReviewTurn.last(in: directory), didEnd || !turn.isWaiting {
+            review.needsUser = nil
+            update(review)
+            draftReplies(review, directory: directory)
+        } else if didEnd {
+            fail(&review, didStart ? .sessionEnded : .couldNotStart(
+                "\(terminal) didn't start the session. Open \(terminal) to see if it's waiting for something, then try again."
+            ))
+        } else {
+            review.needsUser = review.sessionID.flatMap(sessionStatus) == .needsMe ? true : nil
+            if review != before { update(review) }
+        }
+    }
+
+    private static func close(_ review: inout Review) {
+        review.openedAt = nil
+        review.process = nil
+        review.needsUser = nil
     }
 
     // MARK: - Running
@@ -226,18 +301,16 @@ final class ReviewsModel {
             if isCurrent(review) { fail(&review, .notAClone(path: root.path)) }
             return root
         }
-        guard isCurrent(review), let directory = directory(for: review.runID) ?? temporaryDirectory(for: review.runID) else {
-            return root
-        }
+        guard isCurrent(review) else { return root }
+        let directory = directory(for: review)
         if remember { clones.remember(root, for: repository) }
-        let worktree = directory.appendingPathComponent("worktree", isDirectory: true)
         review.root = root.path
-        review.worktree = worktree.path
+        review.worktree = directory.worktree.path
         update(review)
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try directory.create()
             review.target.headSHA = try await workspace.checkOut(
-                pullRequest: review.target.number, remote: remote, in: root, to: worktree,
+                pullRequest: review.target.number, remote: remote, in: root, to: directory.worktree,
                 ref: "refs/nexus/reviews/\(review.runID.uuidString.lowercased())"
             )
         } catch let failure as ReviewWorkspace.Failure {
@@ -251,71 +324,116 @@ final class ReviewsModel {
 
         let skill = ReviewSkill.find(in: root)
         do {
-            try skill?.writePlugin(to: directory.appendingPathComponent("plugin", isDirectory: true))
-            let command = ReviewCommand(
-                claude: claude, pullRequest: review.target, sessionID: UUID().uuidString.lowercased(),
-                skill: skill?.command ?? ReviewCommand.defaultSkill,
-                settingsFile: directory.appendingPathComponent("settings.json"),
-                plugin: Self.plugin(in: directory)
-            )
-            try writeSettings(to: command.settingsFile)
-            let agent = try ReviewAgent.launch(
-                claude, arguments: command.reviewArguments, prompt: command.prompt, in: worktree,
-                environment: ReviewCommand.environment(environment, path: locator.path),
-                output: directory.appendingPathComponent("review.md"),
-                log: directory.appendingPathComponent("claude.log")
-            )
-            agents[review.runID] = agent
-            review.sessionID = command.sessionID
-            review.skill = command.skill
-            review.status = .reviewing
-            update(review)
-            let runID = review.runID
-            track {
-                let status = await agent.exitStatus()
-                let findings = status == 0 ? await self.draftReplies(runID, command: command, worktree: worktree, directory: directory) : nil
-                self.finish(runID, status: status, findings: findings, log: directory.appendingPathComponent("claude.log"))
-            }
+            try skill?.writePlugin(to: directory.plugin)
         } catch {
-            fail(&review, .couldNotStart("Can't run \(claude.path): \(error.localizedDescription)"))
+            fail(&review, .couldNotStart("Can't write to \(directory.url.path): \(error.localizedDescription)"))
+            return root
         }
+        review.skill = skill?.command ?? ReviewCommand.defaultSkill
+        open(review, claude: claude)
         return root
     }
 
-    /// Has the agent write a reply for each of its findings. Without them, the
-    /// review's own text has to do, so this never fails a review.
-    private func draftReplies(_ runID: UUID, command: ReviewCommand, worktree: URL, directory: URL) async -> [ReviewFinding]? {
-        guard reviews.values.contains(where: { $0.runID == runID && $0.status == .reviewing }) else { return nil }
-        let output = directory.appendingPathComponent("drafts.json")
-        if let agent = try? ReviewAgent.launch(
-            command.claude, arguments: command.draftArguments, prompt: ReviewCommand.draftPrompt, in: worktree,
-            environment: ReviewCommand.environment(environment, path: locator.path),
-            output: output, log: directory.appendingPathComponent("drafts.log")
-        ) {
-            agents[runID] = agent
-            let timeout = Task {
-                try await Task.sleep(for: Self.draftTimeout)
-                await agent.stop(grace: Self.stopGrace)
+    /// Opens the review's session in the chosen terminal: a new one, unless it
+    /// already got its prompt.
+    private func open(_ review: Review, claude: URL) {
+        var review = review
+        let directory = directory(for: review)
+        let manager = FileManager.default
+        let isDone = review.status == .ready || drafting.contains(review.runID)
+        // One from before reviews ran in a terminal always has a session.
+        let resumes = review.sessionID != nil
+            && (isDone || review.terminal == nil || manager.fileExists(atPath: directory.started.path))
+        let sessionID = resumes ? review.sessionID! : UUID().uuidString.lowercased()
+        let command = ReviewCommand(
+            claude: claude, pullRequest: review.target, sessionID: sessionID, skill: review.skill ?? ReviewCommand.defaultSkill,
+            settingsFile: directory.settings, plugin: manager.fileExists(atPath: directory.plugin.path) ? directory.plugin : nil
+        )
+        do {
+            try directory.create()
+            for leftover in [directory.pid] + (isDone ? [] : [directory.lastTurn]) { try? manager.removeItem(at: leftover) }
+            try ReviewCommand.settings(directory: directory).write(to: directory.settings, options: .atomic)
+            try TerminalScript(
+                arguments: [claude.path] + (resumes ? command.resumeArguments(isDone: isDone) : command.reviewArguments),
+                folder: directory.worktree.path,
+                environment: ReviewCommand.environment(environment), base: environment,
+                pidFile: directory.pid, extraPath: locator.fallbackDirectories
+            ).write(to: directory.script)
+        } catch {
+            let problem = ReviewProblem.couldNotStart("Can't write to \(directory.url.path): \(error.localizedDescription)")
+            if isDone {
+                notice = Notice(reviewID: review.id, repository: review.target.repository, number: review.target.number, problem: problem)
+            } else {
+                fail(&review, problem)
             }
-            let status = await agent.exitStatus()
-            timeout.cancel()
-            if status == 0, let data = try? Data(contentsOf: output),
-               let findings = ReviewFinding.drafts(from: data, worktree: worktree.path) {
-                return findings
-            }
+            return
         }
-        return Self.findings(inReviewOf: directory, worktree: worktree.path)
+        if notice?.reviewID == review.id { notice = nil }
+        let terminal = terminals.current
+        review.sessionID = sessionID
+        review.terminal = terminal
+        review.process = nil
+        review.openedAt = now()
+        if !isDone {
+            review.status = .reviewing
+            review.finishedAt = nil
+        }
+        update(review)
+        openTerminal(directory.script, terminal)
     }
 
-    private static func findings(inReviewOf directory: URL, worktree: String) -> [ReviewFinding] {
-        let text = (try? String(contentsOf: directory.appendingPathComponent("review.md"), encoding: .utf8)) ?? ""
-        return ReviewFinding.drafts(fromReview: text, worktree: worktree)
+    /// Nil until the session starts.
+    private static func processID(in directory: ReviewDirectory) -> Int32? {
+        (try? String(contentsOf: directory.pid, encoding: .utf8))
+            .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    /// Has an agent write a reply for each of the review's findings, and then
+    /// the review is ready. Without them, the review's own text has to do, so
+    /// this never fails a review.
+    private func draftReplies(_ review: Review, directory: ReviewDirectory) {
+        guard let sessionID = review.sessionID, drafting.insert(review.runID).inserted else { return }
+        let runID = review.runID
+        track {
+            let drafts = await self.drafts(runID, sessionID: sessionID, target: review.target, directory: directory)
+            // Not if Nexus is quitting, or the review was removed.
+            guard self.drafting.remove(runID) != nil else { return }
+            self.drafters[runID] = nil
+            self.finish(runID, findings: drafts ?? Self.findings(inReviewOf: directory))
+        }
+    }
+
+    private func drafts(_ runID: UUID, sessionID: String, target: ReviewTarget, directory: ReviewDirectory) async -> [ReviewFinding]? {
+        guard let claude = locator.claude() else { return nil }
+        let command = ReviewCommand(
+            claude: claude, pullRequest: target, sessionID: sessionID, skill: ReviewCommand.defaultSkill, settingsFile: directory.settings
+        )
+        var environment = ReviewCommand.environment(environment)
+        environment["PATH"] = locator.path
+        guard let agent = try? ReviewAgent.launch(
+            claude, arguments: command.draftArguments, prompt: ReviewCommand.draftPrompt, in: directory.worktree,
+            environment: environment, output: directory.drafts, log: directory.draftsLog
+        ) else { return nil }
+        drafters[runID] = agent
+        let timeout = Task {
+            try await Task.sleep(for: Self.draftTimeout)
+            await agent.stop(grace: Self.stopGrace)
+        }
+        let status = await agent.exitStatus()
+        timeout.cancel()
+        guard status == 0, let data = try? Data(contentsOf: directory.drafts) else { return nil }
+        return ReviewFinding.drafts(from: data, worktree: directory.worktree.path)
+    }
+
+    private static func findings(inReviewOf directory: ReviewDirectory) -> [ReviewFinding] {
+        let text = ReviewTurn.last(in: directory)?.message ?? (try? String(contentsOf: directory.oldReview, encoding: .utf8)) ?? ""
+        return ReviewFinding.drafts(fromReview: text, worktree: directory.worktree.path)
     }
 
     /// For a review from before Nexus kept findings.
     func loadFindings(of id: PullRequest.ID) {
-        guard var review = reviews[id], review.status == .ready, review.findings == nil, let directory = directory(for: review.runID) else { return }
-        review.findings = Self.findings(inReviewOf: directory, worktree: review.worktree ?? "")
+        guard var review = reviews[id], review.status == .ready, review.findings == nil else { return }
+        review.findings = Self.findings(inReviewOf: directory(for: review))
         update(review)
     }
 
@@ -326,26 +444,22 @@ final class ReviewsModel {
         if review != reviews[id] { update(review) }
     }
 
-    private func finish(_ runID: UUID, status: Int32, findings: [ReviewFinding]?, log: URL) {
-        agents[runID] = nil
+    private func finish(_ runID: UUID, findings: [ReviewFinding]) {
         guard var review = reviews.values.first(where: { $0.runID == runID }), review.status == .reviewing else { return }
         review.finishedAt = now()
-        if status == 0 {
-            review.status = .ready
-            review.findings = findings
-            update(review)
-            if let alerts {
-                let alert = ReviewAlerts.ready(review)
-                track { await alerts.deliver([alert]) }
-            }
-        } else {
-            fail(&review, .agentFailed(status: status, detail: Self.lastLine(of: log)))
+        review.status = .ready
+        review.findings = findings
+        update(review)
+        if let alerts {
+            let alert = ReviewAlerts.ready(review)
+            track { await alerts.deliver([alert]) }
         }
     }
 
     private func fail(_ review: inout Review, _ problem: ReviewProblem) {
         review.status = .failed(problem)
         review.finishedAt = now()
+        Self.close(&review)
         update(review)
         showProblem(of: review.id)
     }
@@ -369,17 +483,21 @@ final class ReviewsModel {
     private func discard(_ review: Review) {
         let prepare = preparing.removeValue(forKey: review.runID)
         prepare?.cancel()
-        let agent = agents.removeValue(forKey: review.runID)
-        let directory = directory(for: review.runID) ?? temporaryDirectory(for: review.runID)
+        drafting.remove(review.runID)
+        let drafter = drafters.removeValue(forKey: review.runID)
+        let directory = directory(for: review)
         let workspace = workspace
         let knownRoot = review.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
         track {
             let root = await prepare?.value ?? knownRoot
-            await agent?.stop(grace: Self.stopGrace)
-            if let directory {
-                await workspace.remove(worktree: directory.appendingPathComponent("worktree", isDirectory: true), from: root)
-                try? FileManager.default.removeItem(at: directory)
+            // The terminal may not have started it yet, and then it shouldn't.
+            try? FileManager.default.removeItem(at: directory.script)
+            await drafter?.stop(grace: Self.stopGrace)
+            if review.openedAt != nil {
+                await (review.process ?? Self.processID(in: directory).flatMap(ProcessIdentity.init(pid:)))?.stop(grace: Self.stopGrace)
             }
+            await workspace.remove(worktree: directory.worktree, from: root)
+            try? FileManager.default.removeItem(at: directory.url)
         }
     }
 
@@ -393,18 +511,13 @@ final class ReviewsModel {
 
     // MARK: - Files
 
-    private func directory(for runID: UUID) -> URL? {
-        root?.appendingPathComponent(runID.uuidString.lowercased(), isDirectory: true)
-    }
-
     /// Without a root, reviews still need a folder for their worktree.
-    private func temporaryDirectory(for runID: UUID) -> URL? {
-        FileManager.default.temporaryDirectory.appendingPathComponent("nexus-review-\(runID.uuidString.lowercased())", isDirectory: true)
-    }
-
-    private static func plugin(in directory: URL) -> URL? {
-        let plugin = directory.appendingPathComponent("plugin", isDirectory: true)
-        return FileManager.default.fileExists(atPath: plugin.path) ? plugin : nil
+    private func directory(for review: Review) -> ReviewDirectory {
+        let name = review.runID.uuidString.lowercased()
+        return ReviewDirectory(
+            url: root?.appendingPathComponent(name, isDirectory: true)
+                ?? FileManager.default.temporaryDirectory.appendingPathComponent("nexus-review-\(name)", isDirectory: true)
+        )
     }
 
     private var reviewsFile: URL? { root?.appendingPathComponent("reviews.json") }
@@ -415,8 +528,8 @@ final class ReviewsModel {
         else { return [:] }
         var reviews: [String: Review] = [:]
         for var review in list {
-            // Nexus quit, or crashed, while it ran.
-            if review.isRunning { review.status = .failed(.interrupted) }
+            // Sessions go on in their terminal without Nexus, but one that wasn't opened yet can't.
+            if review.isRunning, review.sessionID == nil || review.terminal == nil { review.status = .failed(.interrupted) }
             for index in (review.findings ?? []).indices where review.findings?[index].status == .posting {
                 review.findings?[index].status = .draft
                 review.findings?[index].postError = "Nexus quit while it was posting this. Check the pull request first, since the comment may be there."
@@ -433,19 +546,6 @@ final class ReviewsModel {
         guard let data = try? encoder.encode(reviews.values.sorted { $0.startedAt < $1.startedAt }) else { return }
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? data.write(to: file, options: .atomic)
-    }
-
-    private func writeSettings(to file: URL) throws {
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-        try ReviewCommand.settings.write(to: file, options: .atomic)
-    }
-
-    private static func lastLine(of log: URL) -> String? {
-        guard let text = try? String(contentsOf: log, encoding: .utf8) else { return nil }
-        let line = text.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        return line.map { String($0.trimmingCharacters(in: .whitespaces).prefix(300)) }
     }
 }
 

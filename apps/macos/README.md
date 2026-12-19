@@ -99,7 +99,7 @@ every worktree shares.
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
-| `Nexus/Reviews/` | Local pull request reviews with Claude Code: the worktree, the restricted `claude` command and their state |
+| `Nexus/Reviews/` | Local pull request reviews with Claude Code: the worktree, the `claude` session in a terminal and their state |
 | `Nexus/Babysitting/` | Sessions that watch your pull requests: what's new on GitHub, the restricted `claude` command with its scripts, and their state |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
@@ -233,27 +233,31 @@ saves nothing.
 
 ## Local reviews
 
-r reviews the selected pull request with Claude Code on this Mac, t opens the
-finished review's session in your terminal, and x stops or removes it. The row's
+r reviews the selected pull request with Claude Code on this Mac, in a new window
+of your terminal. t brings that session to the front, or opens it again if you
+closed it, and x stops or removes the review and closes its session. The row's
 button, its context menu and the command palette do the same. The first review
-of a repo asks for its local clone, and Nexus remembers the folder. When a
-review is ready, Nexus alerts you in the chosen alert style, and clicking the
-notification opens its draft replies.
+of a repo asks for its local clone, and Nexus remembers the folder. The row says
+Needs me when the session asks you something. When a review is ready, Nexus
+alerts you in the chosen alert style, and clicking the notification opens its
+draft replies.
 
 Choose the terminal for reviews and babysitters in Settings, under Agents:
-Terminal, or Ghostty or iTerm2 if they're installed. A babysitter that already
+Terminal, or Ghostty or iTerm2 if they're installed. A session that already
 runs stays in the one it was opened in.
 
 1. Nexus fetches the pull request's latest commit (`refs/pull/<number>/head`)
    into your clone and adds a separate worktree for it. Your branch, index and
    changes aren't touched.
-2. It runs `claude -p` there, with the review skill or command from your
-   clone's `.claude/` if there is one, otherwise `/code-review`. The pull
-   request's own copy of the skill isn't used, since it could change what the
-   review does.
-3. In a copy of that session, Claude then writes a reply for each finding. If
-   that fails, the review's own text is the draft.
-4. The session, its output and the worktree stay in
+2. It opens an ordinary Claude Code session there, with the review skill or
+   command from your clone's `.claude/` if there is one, otherwise
+   `/code-review`. The skill comes from your clone, since the pull request's own
+   copy could change what the review does.
+3. Once the session ends its turn with no subagents still running, Claude writes
+   a reply for each finding, in the background and in a copy of the session. If
+   that fails, the review's last message is the draft. The session stays open,
+   so you can ask it more.
+4. The worktree and the replies stay in
    `~/Library/Application Support/Nexus/Reviews/` until you remove the review.
    Nothing goes to GitHub until you post a reply.
 
@@ -265,19 +269,22 @@ file isn't part of them either, and then start with the file and line. Below
 each reply it says which. Edits, posts and skips are kept until you remove the
 review, and Nexus warns you if the pull request has new commits since.
 
-The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
+The session uses your own Claude Code settings: your permission mode, allow rules,
+hooks and MCP servers. So it's on the Agents screen once that's connected, and it
+asks before it does what your settings say to ask about. It's told to only
+review, but nothing else keeps it from pushing or commenting if your settings
+allow that. Claude Code also reads the `.claude/` folder and `.mcp.json` of the
+pull request. Its hooks run on this Mac once you trust the repo, which Claude Code
+may ask only once, so only review pull requests from people you trust.
 
-- `--restricted` makes Claude Code ignore the hooks and settings in the pull
-  request, and your own allow rules.
-- Manual permission mode and `--permission-prompts none` deny everything that
-  isn't read-only. Bypassing permission checks is turned off.
-- Deny rules block edits, `git push`, `gh api` and the `gh` commands that
-  comment, approve or merge, and Git's push URL is rewritten to one that can't
-  connect. These also hold when you open the session in a terminal.
+Nexus adds two hooks with `--settings`, which tell it when the session got its
+prompt and when a turn ended (`ReviewCommand.settings`). Making the worktree runs
+no Git hooks.
 
-If Nexus quits during a review, the review stops and can be retried. A review of
-a pull request that left the list, such as a merged one, can still be opened or
-removed from the command palette.
+A review goes on in its terminal when Nexus quits, and Nexus picks it up again at
+the next launch. If you close the session before it's done, t goes on with it. A
+review of a pull request that left the list, such as a merged one, can still be
+opened or removed from the command palette.
 
 ## Babysitting
 
@@ -423,7 +430,7 @@ Nexus alerts you in the chosen alert style when a session starts waiting for
 you, and when it finishes its turn. A turn that you interrupted or that failed
 doesn't alert, and one that leaves subagents running alerts once they're done
 too. A babysitter only alerts when it needs you, since it ends a turn after
-every event.
+every event, and a review alerts once its replies are drafted.
 
 **Settings › Agents › Connect** shows the hook and the environment
 variables it adds to `~/.claude/settings.json`, and adds them only when you

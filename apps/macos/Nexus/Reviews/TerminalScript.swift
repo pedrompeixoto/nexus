@@ -11,6 +11,8 @@ nonisolated struct TerminalScript: Sendable {
     let base: [String: String]
     /// Gets the program's process ID before it starts.
     var pidFile: URL?
+    /// Folders to add at the end of the terminal's own `PATH`.
+    var extraPath: [String] = []
 
     var text: String {
         let exports = environment.keys.sorted().filter { environment[$0] != base[$0] }.map { "export \($0)=\(shellQuoted(environment[$0] ?? ""))" }
@@ -18,6 +20,7 @@ nonisolated struct TerminalScript: Sendable {
         var lines = ["#!/bin/sh", "cd \(shellQuoted(folder)) || exit 1"]
         lines += exports
         lines += unsets
+        if !extraPath.isEmpty { lines.append("export PATH=\"$PATH\":" + shellQuoted(extraPath.joined(separator: ":"))) }
         if let pidFile {
             let new = shellQuoted(pidFile.path + ".new")
             lines.append("echo $$ > \(new) && mv \(new) \(shellQuoted(pidFile.path)) || exit 1")

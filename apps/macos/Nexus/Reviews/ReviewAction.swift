@@ -15,7 +15,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
     /// Everything on offer, the most useful first.
     static func available(for review: Review?) -> [ReviewAction] {
         guard let review else { return [.start, .chooseFolder] }
-        if review.isRunning { return [.stop] }
+        if review.isRunning { return (review.canOpenSession ? [.openSession] : []) + [.stop] }
         if review.status == .ready { return [.draftReplies, .openSession, .startAgain, .remove] }
         let others: [ReviewAction] = (review.canOpenSession ? [.openSession] : []) + [.start, .chooseFolder, .remove]
         let first: ReviewAction = switch review.fix {
@@ -43,13 +43,13 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         (self == .startAgain || self == .remove) && review?.status == .ready
     }
 
-    /// `terminal` is the one the session would open in.
+    /// `terminal` is the one the session would open in, if it isn't open.
     func title(for review: Review?, in terminal: TerminalApp) -> String {
         switch self {
         case .start: review == nil ? "Review with Claude" : "Retry Review"
         case .startAgain: "Review Again"
         case .stop: "Stop Review"
-        case .openSession: "Open Review in \(terminal.name)"
+        case .openSession: "Open Review in \((review?.openTerminal ?? terminal).name)"
         case .draftReplies: "Draft Replies"
         case .chooseFolder: "Choose Local Folder and Review…"
         case .remove: "Remove Review"
@@ -104,7 +104,7 @@ enum ReviewPalette {
                 .action("reviews/\(review.id)/draft-replies", title: "Draft Replies", detail: detail, systemImage: "text.bubble") { draftReplies(review) },
             ] : []
             let openEntry: [PaletteEntry] = review.canOpenSession ? [
-                .action("reviews/\(review.id)/open", title: "Open Review in \(terminal.name)", detail: detail, systemImage: "terminal") { open(review) },
+                .action("reviews/\(review.id)/open", title: ReviewAction.openSession.title(for: review, in: terminal), detail: detail, systemImage: "terminal") { open(review) },
             ] : []
             return draftEntry + openEntry + [
                 .action(

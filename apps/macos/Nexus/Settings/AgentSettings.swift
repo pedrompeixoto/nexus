@@ -202,7 +202,7 @@ struct AgentSettings: View {
 
     @ViewBuilder private var terminalRow: some View {
         if terminals.installed.count > 1 {
-            SettingsRow("Terminal", subtitle: "Reviews and babysitters open in \(terminals.current.name). Babysitters that already run stay where they are.") {
+            SettingsRow("Terminal", subtitle: "Reviews and babysitters open in \(terminals.current.name). Sessions that already run stay where they are.") {
                 Picker("Terminal", selection: $terminals.current) {
                     ForEach(terminals.installed) { terminal in
                         Text(terminal.name).tag(terminal)
