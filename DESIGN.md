@@ -524,6 +524,28 @@ whole list can take more than a second to load.
 - A list may show the rows saved from the last launch while it loads. Say that
   they're saved, and how old they are, until the fresh rows replace them.
 
+### Filters
+
+Narrow a list to what needs action, such as pull requests by CI status.
+
+| Part | Spec |
+| --- | --- |
+| Filter button | A secondary [button](#button) with an icon and an `f` hint, above the list at its leading edge |
+| Choices | A popover, `size.row-title` wide, with a `font.style.caption` weight 600 `color.text-secondary` heading for each group and the platform's checkboxes in `size.control` rows. The current one uses the selected state of a [list row](#list-row) |
+| Active filters | Next to the button, a compact secondary button for each group, such as "CI: Failing or Pending ×", which removes it. If they don't fit, "2 filters" |
+| Clear | A compact plain button with an `F` hint, after the active filters |
+
+- Choices in a group widen the results, and groups narrow them.
+- Filters apply at once, to the whole list and not only its loaded rows: a
+  [paged list](#paged-list) keeps loading pages until the rows that match fill
+  the view. Until everything is loaded, its count says "3 so far".
+- A row shows only once everything its filters compare is known, so its badges
+  never disagree with them. Say how many rows are still being checked, or
+  couldn't be.
+- In the popover, ↑ ↓ move, ↵ and space switch a choice, and esc closes it.
+- Filters are kept between launches. If none of the rows match, say so and
+  offer to clear the filters.
+
 ### Settings
 
 One window for every setting, opened with ⌘, from anywhere. Changes apply

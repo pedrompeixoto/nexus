@@ -261,3 +261,27 @@ private struct CopyButton: View {
         }
     }
 }
+
+struct NoMatchingPullRequestsState: View {
+    let filters: PullRequestFilters
+    let clear: () -> Void
+
+    var body: some View {
+        StateMessage(
+            systemImage: "line.3.horizontal.decrease",
+            title: "No matching pull requests",
+            message: "None of your pull requests match \(filters.activeGroups.map(filters.summary(of:)).joined(separator: ", "))."
+        ) {
+            EmptyView()
+        } actions: {
+            Button(action: clear) {
+                HStack(spacing: Spacing.xs) {
+                    Text("Clear filters")
+                    ShortcutHint("F", onAccent: true)
+                }
+            }
+            .buttonStyle(.nexus(.primary))
+            .listButton(action: clear)
+        }
+    }
+}

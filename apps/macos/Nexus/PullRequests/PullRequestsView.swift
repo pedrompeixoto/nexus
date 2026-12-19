@@ -6,9 +6,12 @@ struct PullRequestsView: View {
 
     @Environment(\.paletteRegistry) private var palette
     @FocusState private var listFocused: Bool
+    /// Its own, since the list's is still set while this replaces the list.
+    @FocusState private var noMatchesFocused: Bool
     @State private var listHasFocus = false
     @State private var keys = ListKeys()
     @State private var copiedLink = false
+    @State private var showsFilters = false
     @State private var scrollPosition = ScrollPosition()
     @State private var place: ScrollPlace
 
@@ -20,6 +23,7 @@ struct PullRequestsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if model.hasLoaded { filterBar }
             Rectangle()
                 .fill(Color.border)
                 .frame(height: Size.border)
@@ -36,8 +40,23 @@ struct PullRequestsView: View {
                 retryPage: loadPage,
                 open: open,
                 copyLink: copyLink
+            ) + PullRequestPalette.filterActions(
+                model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
             )
         })
+        .onChange(of: showsFilters) { _, shows in
+            guard !shows else { return }
+            if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
+        }
+    }
+
+    private var filterBar: some View {
+        PullRequestFilterBar(
+            filters: model.filters, showsFilters: $showsFilters, toggle: model.toggle,
+            clearGroup: { model.clearFilters(in: $0) }, clear: { model.clearFilters() }
+        )
+        .padding(.horizontal, Spacing.xxl)
+        .padding(.bottom, Spacing.lg)
     }
 
     private var header: some View {
@@ -66,6 +85,13 @@ struct PullRequestsView: View {
                 }
                 if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
+                } else if model.hasNoMatches {
+                    NoMatchingPullRequestsState(filters: model.filters) { model.clearFilters() }
+                        .focusable()
+                        .focused($noMatchesFocused)
+                        .focusEffectDisabled()
+                        .onKeyPress(phases: .down) { handleFilterKey($0) }
+                        .onAppear { noMatchesFocused = true }
                 } else {
                     list
                 }
@@ -134,6 +160,7 @@ struct PullRequestsView: View {
             section: section,
             state: model[section],
             statuses: model.statuses,
+            statusesFailed: model.statusError != nil,
             selection: model.selection,
             listHasFocus: listHasFocus,
             onOpen: { pr in
@@ -177,8 +204,19 @@ struct PullRequestsView: View {
         }
     }
 
+    private func handleFilterKey(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+        switch press.characters {
+        case "f": showsFilters = true
+        case "F": model.clearFilters()
+        default: return .ignored
+        }
+        return .handled
+    }
+
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+        if handleFilterKey(press) == .handled { return .handled }
         // Then a button in the list has focus, and ↵ is for that.
         if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
@@ -348,6 +386,7 @@ private struct PullRequestSectionView: View {
     let section: PullRequestSection
     let state: PullRequestsModel.SectionState
     let statuses: [PullRequest.ID: PullRequestStatus]
+    let statusesFailed: Bool
     let selection: PullRequest.ID?
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
@@ -362,16 +401,16 @@ private struct PullRequestSectionView: View {
                 Text(section.title)
                     .textStyle(.headline)
                     .foregroundStyle(Color.textPrimary)
-                if let list = state.list {
-                    Badge(label: list.countLabel, monospaced: true)
+                if let label = state.countLabel {
+                    Badge(label: label, monospaced: true)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 0) {
-                if state.rows.isEmpty, !state.needsPage {
-                    Text(section.emptyText)
+                if state.rows.isEmpty, state.uncheckedCount == 0, !state.needsPage {
+                    Text(state.isFiltered && state.list?.rows.isEmpty == false ? "None match the filters." : section.emptyText)
                         .textStyle(.body)
                         .foregroundStyle(Color.textSecondary)
                         .padding(.horizontal, Spacing.md)
@@ -379,6 +418,10 @@ private struct PullRequestSectionView: View {
                         .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
                 }
                 rows
+                if state.uncheckedCount > 0, !state.needsPage {
+                    if !state.rows.isEmpty { divider }
+                    UncheckedRow(count: state.uncheckedCount, failed: statusesFailed)
+                }
                 if state.needsPage {
                     if !state.rows.isEmpty { divider }
                     PullRequestPageRow(state: state, load: onLoadPage)
@@ -423,6 +466,44 @@ private struct PullRequestSectionView: View {
             .fill(Color.border)
             .frame(height: Size.border)
             .padding(.leading, Spacing.md + Size.icon + Spacing.md)
+    }
+}
+
+/// Pull requests the filters leave out until their review and CI status loads.
+private struct UncheckedRow: View {
+    let count: Int
+    let failed: Bool
+
+    var body: some View {
+        let pullRequests = "\(count) pull \(count == 1 ? "request" : "requests")"
+        HStack(spacing: Spacing.md) {
+            ZStack {
+                if failed {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(Color.warning)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .frame(width: Size.icon, height: Size.icon)
+            Text(failed ? "Couldn't check \(pullRequests) against the filters." : "Checking \(pullRequests)…")
+                .textStyle(.caption)
+                .foregroundStyle(Color.textSecondary)
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension PullRequestsModel.SectionState {
+    /// Filtered, the total isn't known until everything loaded.
+    var countLabel: String? {
+        guard let list else { return nil }
+        guard isFiltered else { return list.countLabel }
+        return needsPage || uncheckedCount > 0 ? "\(rows.count) so far" : "\(rows.count)"
     }
 }
 

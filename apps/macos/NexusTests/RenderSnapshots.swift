@@ -398,6 +398,31 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderFilteredPullRequests() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, [PullRequestFilters.Option])] = [
+            ("some", [.checks(.failing), .checks(.pending), .draft(.ready)]),
+            ("wide", [.checks(.failing), .checks(.pending), .checks(.passing), .review(.changesRequested), .review(.reviewRequired), .draft(.ready)]),
+            ("no-match", [.checks(.none), .review(.changesRequested), .draft(.draft)]),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, options) in states {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                options.forEach(model.toggle)
+                let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance)
+                try png.write(to: folder.appendingPathComponent("filters-\(name)-\(mode).png"))
+            }
+            var filters = PullRequestFilters()
+            states[0].1.forEach { filters.toggle($0) }
+            let menu = PullRequestFilterMenu(filters: filters, toggle: { _ in }, clear: {}, close: {})
+                .padding(Spacing.xxl).background(Color.surface).ignoresSafeArea()
+            let png = try await render(menu, appearance: appearance, size: nil)
+            try png.write(to: folder.appendingPathComponent("filters-menu-\(mode).png"))
+        }
+    }
+
     /// In the narrowest window, where long titles leave no room for the labels
     /// of the widest badges.
     @Test func renderNarrowPullRequests() async throws {
