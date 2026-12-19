@@ -2,6 +2,7 @@
 # Build the macOS app for testing, then run its tests in three copies of the app
 # at the same time. The scroll tests draw on the main thread one by one, so each
 # half gets a copy of its own. Every other test, new ones too, runs in the third.
+# On a small machine, such as a CI runner, that one goes first.
 #
 #     apps/macos/scripts/test_app.sh
 
@@ -28,13 +29,25 @@ start() {
         test-without-building "$@" > "$logs/$name.log" 2>&1 &
 }
 
+pids=""
+trap 'kill $pids 2> /dev/null || true' INT TERM
+
+start others "-skip-testing:$scroll" "-skip-testing:$selection"
+others_pid=$!
+pids="$others_pid"
+# Some of these tests measure time. Three copies at once slow a machine with few
+# cores down so much that they fail. Wait for the tests and not for xcodebuild,
+# which can take 13 more seconds to finish.
+if [ "$(sysctl -n hw.ncpu)" -lt 8 ]; then
+    while kill -0 "$others_pid" 2> /dev/null && ! grep -qs 'Test run with' "$logs/others.log"; do
+        sleep 0.2
+    done
+fi
 start scroll "-only-testing:$scroll"
 scroll_pid=$!
 start selection "-only-testing:$selection"
 selection_pid=$!
-start others "-skip-testing:$scroll" "-skip-testing:$selection"
-others_pid=$!
-trap 'kill "$scroll_pid" "$selection_pid" "$others_pid" 2> /dev/null || true' INT TERM
+pids="$pids $scroll_pid $selection_pid"
 
 failed=0
 # finish <name> <pid>
