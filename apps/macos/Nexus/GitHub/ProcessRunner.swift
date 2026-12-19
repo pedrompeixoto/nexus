@@ -22,6 +22,9 @@ nonisolated protocol StreamingProcessRunning: Sendable {
 }
 
 nonisolated struct SystemProcessRunner: ProcessRunning, StreamingProcessRunning {
+    /// Waits for the process on a thread of its own. Swift's tasks share about as
+    /// many threads as there are cores, so waiting on those could hold up every
+    /// other task, even the timeout that should stop the process.
     @concurrent
     func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {
         let child = Child(Process())
@@ -34,10 +37,15 @@ nonisolated struct SystemProcessRunner: ProcessRunning, StreamingProcessRunning 
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
         try process.run()
+        let reader = output.fileHandleForReading
         let data = await withTaskCancellationHandler {
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return data
+            await withCheckedContinuation { continuation in
+                Thread.detachNewThread {
+                    let data = reader.readDataToEndOfFile()
+                    child.process.waitUntilExit()
+                    continuation.resume(returning: data)
+                }
+            }
         } onCancel: {
             child.terminate()
         }
