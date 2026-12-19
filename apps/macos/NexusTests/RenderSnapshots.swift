@@ -249,6 +249,8 @@ enum AgentFixtures {
     static func shell(
         selection: SidebarItem = .agents,
         pullRequests: PullRequestsModel = PullRequestsModel(loader: FakeLoader()),
+        reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())),
+        babysitters: BabysitterModel = BabysitFixtures.model(),
         dotfiles: DotfilesModel = RenderSnapshots.unconfiguredDotfiles(),
         agents: AgentsModel = model(),
         telemetry: AgentTelemetry = AgentTelemetry(),
@@ -259,6 +261,8 @@ enum AgentFixtures {
         AppShell(
             navigation: AppNavigation(selection: selection),
             pullRequests: pullRequests,
+            reviews: reviews,
+            babysitters: babysitters,
             dotfiles: dotfiles,
             agents: agents,
             agentConnection: connection ?? (try! Self.connection(.connected)),
@@ -466,6 +470,105 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderFilteredPullRequests() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, [PullRequestFilters.Option])] = [
+            ("some", [.checks(.failing), .checks(.pending), .draft(.ready)]),
+            ("wide", [.checks(.failing), .checks(.pending), .checks(.passing), .review(.changesRequested), .review(.reviewRequired), .draft(.ready)]),
+            ("no-match", [.checks(.none), .review(.changesRequested), .draft(.draft)]),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, options) in states {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                options.forEach(model.toggle)
+                let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance)
+                try png.write(to: folder.appendingPathComponent("filters-\(name)-\(mode).png"))
+            }
+            var filters = PullRequestFilters()
+            states[0].1.forEach { filters.toggle($0) }
+            let menu = PullRequestFilterMenu(filters: filters, toggle: { _ in }, clear: {}, close: {})
+                .padding(Spacing.xxl).background(Color.surface).ignoresSafeArea()
+            let png = try await render(menu, appearance: appearance, size: nil)
+            try png.write(to: folder.appendingPathComponent("filters-menu-\(mode).png"))
+        }
+    }
+
+    @Test func renderSearchedPullRequests() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, String, [PullRequestFilters.Option], CGSize)] = [
+            ("some", "acme", [.checks(.failing), .draft(.ready)], Self.windowSize),
+            ("no-match", "session pelican", [], Self.windowSize),
+            ("no-match-filters", "session pelican", [.checks(.failing)], Self.windowSize),
+            ("narrow", "acme", [.checks(.failing), .draft(.ready)], CGSize(width: 701, height: Self.windowSize.height)),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, text, options, size) in states {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                options.forEach(model.toggle)
+                model.search(for: text)
+                let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)
+                try png.write(to: folder.appendingPathComponent("search-\(name)-\(mode).png"))
+            }
+        }
+    }
+
+    @Test func renderLocalReviews() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let rows = Fixtures.mine + Fixtures.involved
+        let failures: [(String, ReviewProblem)] = [
+            ("claude", .claudeMissing), ("folder", .folderMissing(path: "/Users/example/Projects/platform-api")),
+            ("agent", .agentFailed(status: 1, detail: "API Error: Connection lost.")),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, problem) in failures {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), showing: [
+                    ReviewFixtures.review(.ready, of: rows[0]), ReviewFixtures.review(.failed(problem), of: rows[1]),
+                    ReviewFixtures.review(.reviewing, of: rows[3]),
+                ])
+                reviews.showProblem(of: rows[1].id)
+                model.selection = rows[name == "agent" ? 0 : 1].id
+                let size = name == "folder" ? CGSize(width: 760, height: Self.windowSize.height) : Self.windowSize
+                let png = try await render(
+                    AgentFixtures.shell(selection: .pullRequests, pullRequests: model, reviews: reviews), appearance: appearance, size: size
+                )
+                try png.write(to: folder.appendingPathComponent("reviews-\(name)-\(mode).png"))
+            }
+        }
+    }
+
+    @Test func renderBabysitters() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, width) in [("wide", Self.windowSize.width), ("narrow", 800)] {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                var asking = BabysitFixtures.babysitter(.watching, of: Fixtures.mine[0])
+                asking.sessionID = "asking"
+                let babysitters = BabysitFixtures.model(showing: [
+                    asking, BabysitFixtures.babysitter(.failed(.sessionEnded), of: Fixtures.mine[1]),
+                ] + Fixtures.mine.dropFirst(2).prefix(1).map { BabysitFixtures.babysitter(.watching, of: $0) }) { $0 == "asking" ? .needsMe : nil }
+                if name == "wide" { babysitters.showProblem(of: Fixtures.mine[1].id) }
+                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), showing: [
+                    ReviewFixtures.review(.ready, of: Fixtures.mine[0]),
+                ])
+                model.selection = Fixtures.mine[0].id
+                let png = try await render(
+                    AgentFixtures.shell(selection: .pullRequests, pullRequests: model, reviews: reviews, babysitters: babysitters),
+                    appearance: appearance, size: CGSize(width: width, height: Self.windowSize.height)
+                )
+                try png.write(to: folder.appendingPathComponent("babysit-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     /// In the narrowest window, where long titles leave no room for the labels
     /// of the widest badges.
     @Test func renderNarrowPullRequests() async throws {
@@ -475,7 +578,7 @@ extension RenderSnapshots {
             let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
             await model.refresh()
             model.selection = Fixtures.selectedID
-            let list = NSHostingController(rootView: PullRequestsView(model: model))
+            let list = NSHostingController(rootView: PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())), babysitters: BabysitFixtures.model()))
                 .sizeThatFits(in: CGSize(width: 1, height: Self.windowSize.height)).width
             let size = CGSize(width: (Size.sidebar + Size.border + list).rounded(.up), height: Self.windowSize.height)
             let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)

@@ -10,13 +10,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let dotfiles: DotfilesModel
     let navigation = AppNavigation()
     /// Here, so the list loads at launch, before its view opens.
-    let pullRequests = PullRequestsModel(cache: PullRequestCache())
+    let pullRequests = PullRequestsModel(cache: PullRequestCache(), store: UserDefaults.standard)
+    /// Here, so reviews and babysitters go on without a window.
+    let reviews: ReviewsModel
+    let babysitters: BabysitterModel
     let agents: AgentsModel
     let agentConnection = AgentConnection()
     let agentTelemetry = AgentTelemetry()
     let agentPreferences = AgentPreferences()
     private var watching: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
+    private var babysitting: Task<Void, Never>?
 
     override init() {
         alertSettings = AlertSettings()
@@ -25,6 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dotfilesSettings = DotfilesSettings()
         dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
+        let clones = CloneFolders()
+        reviews = ReviewsModel(root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot, clones: clones)
+        babysitters = BabysitterModel(
+            root: NexusApp.isRunningTests ? nil : BabysitterModel.defaultRoot, clones: clones,
+            sessionStatus: { [agents] in agents.sessions[AgentSession.key(.claudeCode, $0)]?.status }
+        )
         super.init()
         agents.onEvent = { [agentTelemetry] in agentTelemetry.receive($0) }
     }
@@ -39,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.startListening()
         Task { await agentTelemetry.startReceiving() }
         trackingAgents = Task { await agents.run() }
+        babysitting = Task { await babysitters.run() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -50,10 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         watching?.cancel()
         trackingAgents?.cancel()
+        babysitting?.cancel()
         agents.stopListening()
         agentTelemetry.stopReceiving()
         // Otherwise a running setup script outlives Nexus.
         dotfiles.cancel()
+        reviews.stopForQuit()
     }
 
     func showAgent(_ key: String) {

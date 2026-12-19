@@ -19,6 +19,15 @@ struct PullRequestsWidthTests {
             let row = Self.row(Self.pullRequest(isDraft: true), status)
             #expect(Self.minWidth(row) <= card, "A row with \(String(describing: status))")
             #expect(Self.width(of: row, proposed: card) == card, "A row with \(String(describing: status))")
+            for review in ReviewFixtures.all {
+                var row = row
+                row.review = review
+                row.onBabysit = { _ in }
+                for state in BabysitFixtures.states {
+                    row.babysitter = state
+                    #expect(Self.minWidth(row) <= card, "A row with \(String(describing: status)), a review that's \(review.status) and \(state)")
+                }
+            }
         }
     }
 
@@ -69,7 +78,7 @@ struct PullRequestsWidthTests {
         #expect(heights.count == 1, "\(heights)")
     }
 
-    /// In the narrowest window the status moves under the title, and Refresh
+    /// In the narrowest window a long status moves under the title, and Refresh
     /// keeps its whole label. In a window of the default width they share a line.
     @Test func refreshIsNeverCutOff() async throws {
         let narrowest = try await Self.narrowestList()
@@ -84,7 +93,7 @@ struct PullRequestsWidthTests {
         #expect(Self.idealWidth(header(.stacked)) <= narrowest)
         #expect(Self.idealWidth(header(.stacked, isShowingSaved: true)) <= narrowest)
         #expect(Self.idealWidth(header(.oneLine)) <= defaultWidth)
-        #expect(Self.idealWidth(header(.oneLine)) > narrowest, "Then the header needn't stack at all")
+        #expect(Self.idealWidth(header(.oneLine, isShowingSaved: true)) > narrowest, "Then the header needn't stack at all")
     }
 
     // MARK: - Helpers
@@ -94,7 +103,7 @@ struct PullRequestsWidthTests {
         let loader = FakeLoader(mine: [makePullRequest("m0", updated: 10000)], involved: [makePullRequest("i0", updated: 10000)], pageSize: 25)
         let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        return minWidth(PullRequestsView(model: model))
+        return minWidth(PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())), babysitters: BabysitFixtures.model()))
     }
 
     /// Nil is a status that's still loading.

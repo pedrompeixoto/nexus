@@ -2,7 +2,7 @@ import AppKit
 
 extension PullRequest {
     var paletteID: String { "pull-request/\(id)" }
-    var reference: String { "\(repository)#\(number)" }
+    nonisolated var reference: String { "\(repository)#\(number)" }
     var systemImage: String { isDraft ? "circle.dashed" : "arrow.triangle.pull" }
 }
 
@@ -19,7 +19,7 @@ enum PullRequestPalette {
     ) -> PaletteRegistry.Source {
         PaletteRegistry.Source(id: "pullRequests/items", screen: nil, items: {
             items(
-                model.rows,
+                model.loadedRows,
                 open: { pr in
                     recents.add(pr.paletteID)
                     open(pr.url)
@@ -52,6 +52,38 @@ enum PullRequestPalette {
                 ],
                 open: { open(pr) }
             )
+        }
+    }
+
+    static func searchActions(isSearching: Bool, focus: @escaping () -> Void, clear: @escaping () -> Void) -> [PaletteEntry] {
+        var actions: [PaletteEntry] = [
+            .action("pull-requests/search", title: "Search…", systemImage: "magnifyingglass", shortcut: "/", perform: focus),
+        ]
+        if isSearching {
+            actions.append(.action("pull-requests/clear-search", title: "Clear Search", systemImage: "xmark", shortcut: "esc", perform: clear))
+        }
+        return actions
+    }
+
+    static func filterActions(
+        _ filters: PullRequestFilters,
+        show: @escaping () -> Void,
+        toggle: @escaping (PullRequestFilters.Option) -> Void,
+        clear: @escaping () -> Void
+    ) -> [PaletteEntry] {
+        var actions: [PaletteEntry] = [
+            .action("pull-requests/filter", title: "Filter…", systemImage: "line.3.horizontal.decrease", shortcut: "f", perform: show),
+        ]
+        if filters.isActive {
+            actions.append(.action("pull-requests/clear-filters", title: "Clear Filters", systemImage: "xmark", shortcut: "F", perform: clear))
+        }
+        return actions + PullRequestFilters.Option.all.map { option in
+            let name = "\(option.group.title): \(option.title)"
+            let isOn = filters.contains(option)
+            return .action(
+                "pull-requests/filter-\(option.id)", title: isOn ? "Remove Filter \(name)" : "Filter by \(name)",
+                systemImage: isOn ? "checkmark.square" : "square"
+            ) { toggle(option) }
         }
     }
 

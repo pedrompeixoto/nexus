@@ -34,6 +34,146 @@ struct PullRequestsScrollTests {
         #expect(harness.rowCount < 20)
     }
 
+    @Test func aFilterFindsMatchesOnPagesNobodyScrolledTo() async throws {
+        let failing = PullRequestStatus(review: .none, checks: .failing)
+        let loader = FakeLoader(
+            mine: makePullRequests("m", 14), involved: makePullRequests("i", 60), statuses: ["i2": failing, "i59": failing], pageSize: 12
+        )
+        let harness = try await Harness(loader)
+        harness.model.toggle(.checks(.failing))
+        try await harness.wait { !PullRequestSection.allCases.contains { harness.model[$0].needsPage || harness.model[$0].uncheckedCount > 0 } }
+        #expect(harness.model.rows.map(\.id) == ["i2", "i59"])
+        #expect(harness.model.selection == "i2")
+    }
+
+    @Test(arguments: [CheckStatus.passing, .none]) func theKeyboardClearsTheFilters(checks: CheckStatus) async throws {
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 5), pageSize: 12))
+        harness.model.toggle(.checks(checks))
+        #expect(harness.model.hasNoMatches == (checks == .none))
+        try await harness.waitForNothingMore()
+        harness.press("F", keyCode: 3)
+        try await harness.wait { !harness.model.filters.isActive }
+        #expect(harness.rowCount == 5)
+    }
+
+    @Test func theKeyboardSearches() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 60), pageSize: 12)
+        let harness = try await Harness(loader)
+        harness.scroll(to: 200)
+        try await harness.waitForNothingMore()
+        harness.press("/", keyCode: 44)
+        try await harness.wait { harness.isTyping }
+        // Letters type, also those the list has keys for.
+        for key in ["i", "5"] { harness.press(key, keyCode: 0) }
+        try await harness.wait { harness.model.query.text == "i5" }
+        // Pages load until the matches fill the view.
+        try await harness.wait { harness.contentHeight > harness.viewportHeight + Spacing.xxl && harness.rowCount > 3 }
+        try await harness.waitForNothingMore()
+        #expect(harness.model.rows.allSatisfy { $0.title.contains("i5") })
+        #expect(harness.model.selection == "i5")
+        #expect(harness.isTyping)
+        #expect(harness.offset == 0)
+        // The list moves from the field.
+        harness.press("\u{F701}", keyCode: 125)
+        try await harness.wait { harness.model.selection == "i50" }
+        harness.press("\u{E}", ignoringModifiers: "n", keyCode: 45, modifiers: .control)
+        try await harness.wait { harness.model.selection == "i51" }
+        #expect(harness.model.query.text == "i5")
+
+        // esc leaves the field, then clears the search.
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.isTyping }
+        #expect(harness.model.query.text == "i5")
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i52" }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.model.query.isActive }
+        #expect(harness.model.selection == "i52")
+    }
+
+    @Test func typingGoesOnWhenNothingMatches() async throws {
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 5), pageSize: 12))
+        harness.press("/", keyCode: 44)
+        try await harness.wait { harness.isTyping }
+        harness.press("z", keyCode: 6)
+        try await harness.wait { harness.model.hasNoMatches }
+        try await harness.waitForNothingMore()
+        #expect(harness.isTyping)
+        harness.press("\u{7F}", keyCode: 51)
+        harness.press("i", keyCode: 34)
+        try await harness.wait { harness.rowCount == 5 }
+        try await harness.waitForNothingMore()
+        #expect(harness.isTyping)
+
+        harness.press("z", keyCode: 6)
+        try await harness.wait { harness.model.hasNoMatches }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { !harness.isTyping }
+        harness.press("\u{1B}", keyCode: 53)
+        try await harness.wait { harness.rowCount == 5 }
+        try await harness.waitForNothingMore()
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+    }
+
+    @Test func theKeyboardReviews() async throws {
+        let rows = makePullRequests("i", 3)
+        // Without claude, a review fails at once.
+        let reviews = ReviewsModel(
+            root: nil, clones: CloneFolders(store: MemoryStore()), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
+            showing: [ReviewFixtures.review(.ready, of: rows[1])]
+        )
+        let harness = try await Harness(FakeLoader(involved: rows, pageSize: 12), reviews: reviews)
+        try await harness.waitForNothingMore()
+        harness.press("r", keyCode: 15)
+        try await harness.wait { reviews.notice?.problem == .claudeMissing }
+        #expect(reviews["i0"]?.problem == .claudeMissing)
+        try await harness.waitForNothingMore()
+        harness.press("x", keyCode: 7)
+        try await harness.wait { reviews["i0"] == nil }
+        #expect(reviews.notice == nil)
+
+        // A finished one only goes after asking.
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+        harness.press("x", keyCode: 7)
+        try await harness.wait { harness.isAsking }
+        #expect(reviews["i1"]?.status == .ready)
+    }
+
+    @Test func theKeyboardBabysitsOnlyMine() async throws {
+        let mine = makePullRequests("m", 2)
+        var asked: Set<String> = ["session"]
+        let babysitters = BabysitFixtures.model(showing: [BabysitFixtures.babysitter(.watching, of: mine[1])]) { asked.contains($0) ? .needsMe : nil }
+        let harness = try await Harness(FakeLoader(mine: mine, involved: makePullRequests("i", 1), pageSize: 12), babysitters: babysitters)
+        try await harness.waitForNothingMore()
+        // Without claude, it fails at once.
+        harness.press("b", keyCode: 11)
+        try await harness.wait { babysitters.notice?.problem == .claudeMissing }
+        #expect(babysitters.state(of: "m0") == .stopped(.claudeMissing))
+        try await harness.waitForNothingMore()
+        harness.press("B", keyCode: 11, modifiers: .shift)
+        try await harness.wait { babysitters.state(of: "m0") == nil }
+
+        // With something proposed, stopping asks.
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "m1" }
+        harness.press("B", keyCode: 11, modifiers: .shift)
+        try await harness.wait { harness.isAsking }
+        #expect(babysitters.state(of: "m1") == .needsMe)
+        asked = []
+    }
+
+    @Test func otherPeoplesPullRequestsCantBeBabysat() async throws {
+        let babysitters = BabysitFixtures.model()
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 2), pageSize: 12), babysitters: babysitters)
+        try await harness.waitForNothingMore()
+        harness.press("b", keyCode: 11)
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+        #expect(babysitters.babysitters.isEmpty)
+    }
+
     @Test func aFailedPageWaitsForARetry() async throws {
         let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
@@ -458,13 +598,15 @@ private struct Screens: View {
     }
 
     let model: PullRequestsModel
+    let reviews: ReviewsModel
+    let babysitters: BabysitterModel
     let shown: Shown
 
     /// The window keeps its size, as the app's detail column does.
     var body: some View {
         Group {
             if shown.list {
-                PullRequestsView(model: model)
+                PullRequestsView(model: model, reviews: reviews, babysitters: babysitters)
             } else {
                 Text("Another screen")
             }
@@ -483,7 +625,10 @@ private final class Harness {
     private var offsets: [CGFloat] = []
     private var scrolling: (any NSObjectProtocol)?
 
-    init(_ loader: FakeLoader, displayScale: CGFloat = 1) async throws {
+    init(
+        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())),
+        babysitters: BabysitterModel = BabysitFixtures.model()
+    ) async throws {
         self.loader = loader
         model = PullRequestsModel(loader: loader)
         await model.refresh()
@@ -495,7 +640,7 @@ private final class Harness {
         )
         window.displayScale = displayScale
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Screens(model: model, shown: shown))
+        window.contentView = NSHostingView(rootView: Screens(model: model, reviews: reviews, babysitters: babysitters, shown: shown))
         window.makeKeyAndOrderFront(nil)
         try await wait { self.contentHeight > 0 }
         observeScrolling()
@@ -537,10 +682,10 @@ private final class Harness {
     var distanceToEnd: CGFloat { contentHeight - offset - viewportHeight }
 
     /// Fails after a time no machine should need, so a slow one only waits longer.
-    func wait(until condition: () -> Bool) async throws {
+    func wait(sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool) async throws {
         let end = ContinuousClock.now + .seconds(60)
         while !condition() {
-            try #require(ContinuousClock.now < end)
+            try #require(ContinuousClock.now < end, sourceLocation: sourceLocation)
             window.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -649,16 +794,23 @@ private final class Harness {
         scroll(to: contentHeight - viewportHeight)
     }
 
-    func press(_ characters: String, keyCode: UInt16) {
+    var isAsking: Bool { window.attachedSheet != nil }
+
+    /// A text field has focus.
+    var isTyping: Bool { window.firstResponder is NSText }
+
+    func press(
+        _ characters: String, ignoringModifiers: String? = nil, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []
+    ) {
         window.sendEvent(NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
-            modifierFlags: [],
+            modifierFlags: modifiers,
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber,
             context: nil,
             characters: characters,
-            charactersIgnoringModifiers: characters,
+            charactersIgnoringModifiers: ignoringModifiers ?? characters,
             isARepeat: false,
             keyCode: keyCode
         )!)

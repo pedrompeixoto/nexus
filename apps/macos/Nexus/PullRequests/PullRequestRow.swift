@@ -8,10 +8,19 @@ struct PullRequestRow: View {
     let showsFocus: Bool
     let open: () -> Void
     let copy: () -> Void
+    /// The local review, if there is one.
+    var review: Review?
+    var onReview: (ReviewAction) -> Void = { _ in }
+    /// The babysitter, if there is one.
+    var babysitter: BabysitState?
+    /// Nil where babysitting isn't on offer: only on the user's own pull requests.
+    var onBabysit: ((BabysitAction) -> Void)?
+
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: open) {
-            PullRequestRowLayout {
+            PullRequestRowLayout(actionCount: onBabysit == nil ? 1 : 2) {
                 Image(systemName: pullRequest.systemImage)
                     .resizable()
                     .scaledToFit()
@@ -25,6 +34,9 @@ struct PullRequestRow: View {
                     .truncationMode(.tail)
                 subtitle
                 badges
+                Color.clear
+                    .frame(width: (onBabysit == nil ? 1 : 2) * Size.control, height: Size.badge)
+                    .anchorPreference(key: ActionPlace.self, value: .bounds) { isHovered || isSelected ? $0 : nil }
             }
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.sm)
@@ -40,8 +52,58 @@ struct PullRequestRow: View {
             Button("Open in Browser", action: open)
             Button("Copy Link", action: copy)
                 .keyboardShortcut("c", modifiers: [.command, .shift])
+            Divider()
+            ForEach(ReviewAction.available(for: review), id: \.self) { action in
+                Button(action.title(for: review)) { onReview(action) }
+            }
+            if let onBabysit {
+                Divider()
+                ForEach(BabysitAction.available(for: babysitter), id: \.self) { action in
+                    Button(action.title) { onBabysit(action) }
+                }
+            }
         }
         .help(pullRequest.url.absoluteString)
+        .overlayPreferenceValue(ActionPlace.self) { place in
+            if let place {
+                GeometryReader { geometry in
+                    let frame = geometry[place]
+                    HStack(spacing: 0) {
+                        if let onBabysit, let action = BabysitAction.available(for: babysitter).first {
+                            actionButton(action.title, action.systemImage, action.shortcut) { onBabysit(action) }
+                                .frame(width: Size.control)
+                        }
+                        if let action = ReviewAction.available(for: review).first {
+                            actionButton(action.title(for: review), action.systemImage(for: review), action.shortcut) { onReview(action) }
+                                .frame(width: Size.control)
+                        }
+                    }
+                    .position(x: frame.midX, y: frame.midY)
+                }
+            }
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    /// Where the row's actions go. They can't be inside the row's own button.
+    private struct ActionPlace: PreferenceKey {
+        static let defaultValue: Anchor<CGRect>? = nil
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+    }
+
+    private func actionButton(_ title: String, _ systemImage: String, _ shortcut: String?, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: systemImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: Size.iconSm, height: Size.iconSm)
+        }
+        .buttonStyle(.nexus(.plain, compact: true))
+        .listButton(action: perform)
+        .focusable(false)
+        .fixedSize()
+        .help(shortcut.map { "\(title) (\($0))" } ?? title)
+        .accessibilityLabel(title)
     }
 
     /// The widest version that fits: the repository's owner goes first, then the author.
@@ -87,6 +149,8 @@ struct PullRequestRow: View {
             pullRequest.isDraft ? "Draft" : nil,
             Self.reviewBadge(status).spokenLabel,
             Self.checksBadge(status).spokenLabel,
+            review.map { "Local review: \(Badge($0).spokenLabel)" },
+            babysitter.map { Badge($0).spokenLabel },
             "updated \(updated)",
         ]
         .compactMap { $0 }
@@ -100,6 +164,14 @@ struct PullRequestRow: View {
             }
             Self.reviewBadge(status, iconOnly: iconOnly)
             Self.checksBadge(status, iconOnly: iconOnly)
+            if let review {
+                let badge = Badge(review, iconOnly: iconOnly)
+                badge.help(badge.spokenLabel)
+            }
+            if let babysitter {
+                let badge = Badge(babysitter, iconOnly: iconOnly)
+                badge.help(badge.spokenLabel)
+            }
         }
     }
 
@@ -165,7 +237,7 @@ struct PullRequestRow: View {
 /// the row would overflow its card.
 struct PullRequestRowsMinWidth: View {
     var body: some View {
-        PullRequestRowLayout {
+        PullRequestRowLayout(actionCount: 2) {
             Color.clear.frame(width: Size.icon, height: 0)
             Color.clear.frame(width: Size.rowTitle, height: 0)
             Color.clear.frame(width: 0, height: 0)
@@ -179,7 +251,10 @@ struct PullRequestRowsMinWidth: View {
                     PullRequestRow.checksBadge(nil, iconOnly: iconOnly)
                     ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
+                Badge.widestReviewBadges(iconOnly: iconOnly)
+                Badge.widestBabysitBadges(iconOnly: iconOnly)
             }
+            Color.clear.frame(width: 0, height: 0)
         }
         .padding(.horizontal, Spacing.md)
         .frame(height: 0)
@@ -188,7 +263,8 @@ struct PullRequestRowsMinWidth: View {
     }
 }
 
-/// An icon, a title over a subtitle, and badges at the trailing edge.
+/// An icon, a title over a subtitle, badges at the trailing edge, and the
+/// row's actions in the gap before them.
 ///
 /// Stacks would do, but they measure their children at several widths, and
 /// each stack around them multiplies that. With `ViewThatFits` in the subtitle,
@@ -209,12 +285,17 @@ struct PullRequestRowLayout: Layout {
         let textX, textWidth, badgesWidth: CGFloat
     }
 
-    private static let badgesGap = Spacing.md + Spacing.sm + Spacing.md
+    var actionCount = 1
+
+    private static func badgesGap(_ actionCount: Int) -> CGFloat {
+        Spacing.md + Spacing.sm + Spacing.md + CGFloat(actionCount - 1) * Size.control
+    }
 
     /// The badges keep their labels while the title still gets `Size.rowTitle`,
     /// or all of its width if it's shorter. Otherwise they drop them, so the
     /// title stays readable.
-    static func placement(width: CGFloat, cache: Cache) -> Placement {
+    static func placement(width: CGFloat, cache: Cache, actionCount: Int = 1) -> Placement {
+        let badgesGap = badgesGap(actionCount)
         let textX = cache.icon.width + Spacing.md
         let room = width - textX - min(cache.title.width, Size.rowTitle) - badgesGap
         let badgesWidth = cache.badges.width <= room ? cache.badges.width : cache.iconOnlyBadges.width
@@ -229,19 +310,23 @@ struct PullRequestRowLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        let parts = cache.icon.width + Spacing.md + Self.badgesGap
+        let parts = cache.icon.width + Spacing.md + Self.badgesGap(actionCount)
         let minWidth = parts + min(cache.title.width, Size.rowTitle) + cache.iconOnlyBadges.width
         let idealWidth = parts + max(cache.title.width, cache.subtitle.width) + cache.badges.width
         return CGSize(width: max(minWidth, proposal.width ?? idealWidth), height: cache.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        let placement = Self.placement(width: bounds.width, cache: cache)
+        let placement = Self.placement(width: bounds.width, cache: cache, actionCount: actionCount)
         subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         subviews[3].place(
             at: CGPoint(x: bounds.maxX, y: bounds.midY),
             anchor: .trailing,
             proposal: ProposedViewSize(width: placement.badgesWidth, height: nil)
+        )
+
+        subviews[4].place(
+            at: CGPoint(x: bounds.maxX - placement.badgesWidth - Self.badgesGap(actionCount) / 2, y: bounds.midY), anchor: .center, proposal: .unspecified
         )
 
         let x = bounds.minX + placement.textX

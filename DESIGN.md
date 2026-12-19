@@ -371,7 +371,7 @@ holds a list drops its padding on the list's sides, so rows reach its edges.
 | Title | `font.style.body`, `color.text-primary` |
 | Subtitle (optional) | `font.style.caption`, `color.text-secondary`; monospace for IDs |
 | Trailing (optional) | A badge, caption text, shortcut hint or disclosure chevron, `space.sm` from the text |
-| Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus |
+| Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus. When that content has to stay visible, such as status badges, one plain icon button in the gap before it instead |
 | Divider | `size.border` `color.border` between rows, starting at the text, not the icon |
 | Child row (optional) | A row that belongs to the row above it, such as a task's subtasks: indented by `size.icon` + `space.md`, so its icon lines up with its parent's title |
 
@@ -577,6 +577,69 @@ with the keys 1 to 4.
 - A picture never says something that isn't also there as text: each desk has
   its session's name and state under it.
 - Cats blink while they work or wait. They're still with reduced motion.
+
+### Search
+
+Find one item in a list, such as a pull request by its title or number.
+
+| Part | Spec |
+| --- | --- |
+| Field | A [text field](#text-field) with a search icon, no visible label and up to `size.row-title` wide, above the list at its leading edge. [Filters](#filters) come after it |
+| Trailing | A `/` hint while the field is empty and unfocused. With text in it, an icon button that clears it |
+| No matches | Says what was searched for, with a primary "Clear search" button and its `esc` hint. With filters on, "Clear filters" is next to it |
+
+- Loaded rows filter as the user types, within 100 ms. Each word has to be
+  somewhere in the row, in any order, and case and accents don't matter.
+- Also find rows that aren't loaded. A [paged list](#paged-list) keeps loading
+  pages until the matches fill the view, and its count says "3 so far".
+- Search and filters work together, and both have to match.
+- The first match is selected. From the field, ↑ ↓ and ⌃p ⌃n move the
+  selection and ↵ opens it.
+- esc leaves the field and keeps the text. A second esc clears the search.
+- The search isn't kept between launches.
+
+### Filters
+
+Narrow a list to what needs action, such as pull requests by CI status.
+
+| Part | Spec |
+| --- | --- |
+| Filter button | A secondary [button](#button) with an icon and an `f` hint, above the list at its leading edge, after the [search](#search) |
+| Choices | A popover, `size.row-title` wide, with a `font.style.caption` weight 600 `color.text-secondary` heading for each group and the platform's checkboxes in `size.control` rows. The current one uses the selected state of a [list row](#list-row) |
+| Active filters | Next to the button, a compact secondary button for each group, such as "CI: Failing or Pending ×", which removes it. If they don't fit, "2 filters" |
+| Clear | A compact plain button with an `F` hint, after the active filters |
+
+- Choices in a group widen the results, and groups narrow them.
+- Filters apply at once, to the whole list and not only its loaded rows: a
+  [paged list](#paged-list) keeps loading pages until the rows that match fill
+  the view. Until everything is loaded, its count says "3 so far".
+- A row shows only once everything its filters compare is known, so its badges
+  never disagree with them. Say how many rows are still being checked, or
+  couldn't be.
+- In the popover, ↑ ↓ move, ↵ and space switch a choice, and esc closes it.
+- Filters are kept between launches. If none of the rows match, say so and
+  offer to clear the filters.
+
+### Background task on a row
+
+Work that Nexus does for one item while the user goes on, such as a local
+review of a pull request.
+
+| Part | Spec |
+| --- | --- |
+| State | A [badge](#badge) after the row's other badges: neutral while it runs, `color.success` when it's done, `color.warning` when it needs the user and `color.error` when it failed, each with an icon and words, such as "Review ready" or "Needs me" |
+| Action | The row action, with the most useful one for the state: start, stop, open the result, or fix the problem. A row with two kinds of work, such as a review and a babysitter, has one button for each, side by side. Its tooltip has the name and the shortcut. The row's context menu and the [command palette](#command-palette) have all of them |
+| Problem | A card above the list with an icon in `color.error`, what happened and to which item, and what fixes it as the primary button. It can be dismissed, and the row keeps its failed badge |
+
+- Starting takes one action. Ask only for what can't be found out, such as a
+  folder, and remember the answer.
+- It can always be stopped, and stopping cleans up what it made.
+- It goes on when the user switches screens or closes the window.
+- Ask before a finished result, or a question the user hasn't answered, is
+  deleted or replaced, since that can't be undone.
+- When it needs the user, it says so on the row and with a notification. It
+  never publishes anything, such as a push or a comment, that the user didn't
+  approve, and it shows exactly what it will publish.
 
 ### Settings
 
