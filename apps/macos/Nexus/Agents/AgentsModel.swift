@@ -11,6 +11,8 @@ final class AgentsModel {
     private(set) var sessions: [String: AgentSession] = [:]
     private(set) var listenerError: String?
     var selection: String?
+    /// Every event that's applied.
+    @ObservationIgnored var onEvent: ((AgentEvent) -> Void)?
 
     @ObservationIgnored private let alerts: any AlertDelivering
     @ObservationIgnored private let branches: any BranchReading
@@ -112,7 +114,18 @@ final class AgentsModel {
         let alreadySaid = event.isReminder && previous == .needsMe && session.activity != nil
         if let activity = event.activity, !alreadySaid { session.activity = activity }
         if let branch = event.branch { session.branch = branch }
+        switch event.kind {
+        case .promptSubmitted:
+            session.turnStartedAt = event.timestamp
+            session.finishedAt = nil
+        case .turnEnded:
+            // A reminder that the session is idle changes nothing.
+            if previous != .idle { session.finishedAt = event.activity == nil ? event.timestamp : nil }
+        case .started, .toolStarted, .toolFinished, .needsInput, .ended:
+            session.finishedAt = nil
+        }
         sessions[key] = session
+        onEvent?(event)
 
         if session.status == .ended {
             endChildren(of: key, at: event.timestamp)
@@ -209,7 +222,7 @@ final class AgentsModel {
         sessions = sessions.filter { !expired.contains($0.key) && !expired.contains($0.value.parentID ?? "") }
         latestArrival = latestArrival.filter { sessions[$0.key] != nil }
         if let selection, sessions[selection] == nil {
-            self.selection = rows.first?.id
+            self.selection = nil
         }
     }
 
@@ -252,6 +265,21 @@ final class AgentsModel {
     var endedRows: [AgentRow] { rows(ended: true) }
     var rows: [AgentRow] { activeRows + endedRows }
 
+    var cards: [AgentCard] {
+        let children = Dictionary(grouping: sessions.values.filter { $0.parentID != nil }, by: { $0.parentID! })
+        return activeRows.filter { !$0.isChild }.map { row in
+            AgentCard(session: row.session, children: children[row.id, default: []].sorted { Self.order($0.status, $0, $1.status, $1) })
+        }
+    }
+
+    /// What ↑ and ↓ move through.
+    var cardRows: [String] { cards.flatMap { [$0.id] + $0.subagents.map(\.id) } }
+
+    /// Agents that wait for the user, longest first.
+    var waiting: [AgentSession] {
+        sessions.values.filter { $0.status == .needsMe }.sorted { ($0.updatedAt, $0.id) < ($1.updatedAt, $1.id) }
+    }
+
     var needsMeCount: Int { sessions.values.count(where: { $0.status == .needsMe }) }
 
     var selectedSession: AgentSession? { selection.flatMap { sessions[$0] } }
@@ -282,17 +310,17 @@ final class AgentsModel {
 
 
     func moveSelection(by offset: Int) {
-        let rows = rows
+        let rows = cardRows
         guard !rows.isEmpty else { return }
-        guard let index = rows.firstIndex(where: { $0.id == selection }) else {
-            selection = (offset >= 0 ? rows.first : rows.last)?.id
+        guard let index = rows.firstIndex(where: { $0 == selection }) else {
+            selection = offset >= 0 ? rows.first : rows.last
             return
         }
-        selection = rows[min(max(index + offset, 0), rows.count - 1)].id
+        selection = rows[min(max(index + offset, 0), rows.count - 1)]
     }
 
-    func selectFirst() { selection = rows.first?.id }
-    func selectLast() { selection = rows.last?.id }
+    func selectFirst() { selection = cardRows.first }
+    func selectLast() { selection = cardRows.last }
 
 
     private func track(_ work: @escaping () async -> Void) {

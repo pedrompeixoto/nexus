@@ -105,6 +105,8 @@ every worktree shares.
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
 | `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
 | `Nexus/Agents/` | The Agents view, Nexus's agent event format, the Claude Code adapter, the event socket and the `settings.json` hooks |
+| `Nexus/Agents/Telemetry/` | Receives Claude Code's telemetry and adds it up by session |
+| `Nexus/Agents/Hub/` | The session cards, the Room with its pixel art, and the Transcript, Raw events and Insights pages |
 | `NexusHook/` | `nexus-hook`, the small C helper that agent hooks run to send their events to Nexus |
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
@@ -377,20 +379,39 @@ log stream --level debug --predicate 'subsystem == "com.pmpp.Nexus"'
 
 ## Agents
 
-The Agents view (⌘3) lists every Claude Code session on this Mac, with its
-subagents nested under it: its name, folder, branch, status (Working,
-Needs me, Idle or Ended), current activity, and when it started and last
-updated. A branch that names a Linear issue, such as `feature/per-102-...`,
-shows `PER-102`; ↵ opens it once **Linear workspace** is set in Settings.
-Sessions that need you sort first, and Nexus alerts you in the chosen alert
-style when one starts waiting for you. Ended sessions are cleared after an
-hour.
+The Agents view (⌘3) shows every Claude Code session on this Mac. It's a
+native version of [Claude HUB](https://github.com/pedrompeixoto/ai-observability-poc),
+with its pixel art. Each running session has a card with its state, issue,
+folder, tokens, cost and how full its context is, and its subagents below it.
+Next to the cards are four pages, on the keys 1 to 4:
 
-**Settings › Agents › Connect** shows the hook it adds to
-`~/.claude/settings.json`, and adds it only when you confirm (⌘↵). It backs
+- **Room:** a desk for each session, with its cat and a screen that shows its
+  subagents. Click one to open its transcript.
+- **Transcript:** prompts and replies, with the model calls and tools between
+  them. Click a step to see every detail.
+- **Raw events:** every event as it arrived. / searches all of its details.
+- **Insights:** cost, tokens, tools, models, agents and the slowest steps.
+
+Select a card or a subagent (j and k) to see only its events, and press esc to
+see them all again. A branch that names a Linear issue, such as
+`feature/per-102-...`, shows `PER-102`; o opens it once **Linear workspace** is
+set in Settings. Sessions that need you sort first, and Nexus alerts you in the
+chosen alert style when one starts waiting for you.
+
+**Settings › Agents › Connect** shows the hook and the environment
+variables it adds to `~/.claude/settings.json`, and adds them only when you
+confirm (⌘↵). It backs
 the file up to `settings.json.nexus-backup` first and changes no other
 setting or hook. **Disconnect** removes only Nexus's entries, which it finds
-by the helper's path, and offers Undo (⌘Z).
+by the helper's path and the variables' address, and offers Undo (⌘Z).
+
+The hook tells Nexus each session's state. The variables turn on Claude Code's
+[telemetry](https://code.claude.com/docs/en/monitoring-usage) and send it to
+Nexus at `127.0.0.1:47318`: tokens, cost, prompts, replies and tool details.
+Nexus keeps them in memory until it quits, never writes them to disk, and drops
+the account details that Claude Code adds. If your settings already send
+telemetry somewhere else, Nexus leaves it alone and shows only each session's
+state. Dev and QA copies use a port of their own.
 
 The command palette finds agents by name from any screen, and on the Agents
 screen lists the selected agent's actions.

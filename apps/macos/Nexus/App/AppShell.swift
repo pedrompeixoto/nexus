@@ -4,6 +4,7 @@ struct AppShell: View {
     @Bindable var navigation: AppNavigation
     let agents: AgentsModel
     let agentConnection: AgentConnection
+    let agentTelemetry: AgentTelemetry
     let agentPreferences: AgentPreferences
     // Views' models live as long as the window, so switching away and back
     // keeps their data, selection and scroll position.
@@ -11,6 +12,7 @@ struct AppShell: View {
     let reviews: ReviewsModel
     let babysitters: BabysitterModel
     let dotfiles: DotfilesModel
+    @State private var agentsScreen: AgentsScreen
     @State private var palette: PaletteRegistry
 
     init(
@@ -21,12 +23,16 @@ struct AppShell: View {
         dotfiles: DotfilesModel,
         agents: AgentsModel,
         agentConnection: AgentConnection,
+        agentTelemetry: AgentTelemetry,
         agentPreferences: AgentPreferences,
+        agentsScreen: AgentsScreen = AgentsScreen(),
         palette: PaletteRegistry = PaletteRegistry()
     ) {
         self.navigation = navigation
         self.agents = agents
         self.agentConnection = agentConnection
+        self.agentTelemetry = agentTelemetry
+        _agentsScreen = State(initialValue: agentsScreen)
         self.agentPreferences = agentPreferences
         _pullRequests = State(initialValue: pullRequests)
         self.reviews = reviews
@@ -55,6 +61,7 @@ struct AppShell: View {
         .paletteSource(AgentPalette.itemSource(agents, preferences: agentPreferences, recents: palette.recents) { key in
             navigation.selection = .agents
             agents.selection = key
+            agentsScreen.page = .transcript
         })
         .commandPalette(palette, selection: $navigation.selection)
     }
@@ -66,7 +73,7 @@ struct AppShell: View {
         case .dotfiles:
             DotfilesView(model: dotfiles)
         case .agents:
-            AgentsView(model: agents, connection: agentConnection, preferences: agentPreferences)
+            AgentsView(model: agents, telemetry: agentTelemetry, screen: agentsScreen, connection: agentConnection, preferences: agentPreferences)
         }
     }
 }

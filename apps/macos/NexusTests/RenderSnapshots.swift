@@ -184,6 +184,29 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderAgentPages() async throws {
+        guard let folder = RenderOutput.directory else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, AgentsPage, String?, CGFloat?)] = [
+            ("room", .room, nil, nil), ("room-narrow", .room, nil, 760), ("transcript", .transcript, "claude-code:lead", nil),
+            ("events", .events, nil, nil), ("events-narrow", .events, "claude-code:w1", 760), ("insights", .insights, nil, nil),
+        ]
+        for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            for (name, page, selection, width) in states {
+                let agents = AgentFixtures.model()
+                await AgentFixtures.fill(agents)
+                agents.selection = selection
+                let telemetry = AgentTelemetry()
+                AgentFixtures.fill(telemetry)
+                let screen = AgentsScreen(page: page)
+                if name == "events-narrow" { screen.inspected = telemetry.events.last { $0.kind == .toolResult } }
+                let shell = AgentFixtures.shell(agents: agents, telemetry: telemetry, screen: screen)
+                let png = try await render(shell, appearance: appearance, size: CGSize(width: width ?? Size.window, height: Size.windowHeight))
+                try png.write(to: folder.appendingPathComponent("agents-page-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     @Test func renderAgentSettings() async throws {
         let folder = try #require(RenderOutput.directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -230,6 +253,8 @@ enum AgentFixtures {
         babysitters: BabysitterModel = BabysitFixtures.model(),
         dotfiles: DotfilesModel = RenderSnapshots.unconfiguredDotfiles(),
         agents: AgentsModel = model(),
+        telemetry: AgentTelemetry = AgentTelemetry(),
+        screen: AgentsScreen = AgentsScreen(),
         connection: AgentConnection? = nil,
         palette: PaletteRegistry = PaletteRegistry(recents: RecentItems(store: MemoryStore()))
     ) -> AppShell {
@@ -241,7 +266,9 @@ enum AgentFixtures {
             dotfiles: dotfiles,
             agents: agents,
             agentConnection: connection ?? (try! Self.connection(.connected)),
+            agentTelemetry: telemetry,
             agentPreferences: preferences(),
+            agentsScreen: screen,
             palette: palette
         )
     }
@@ -264,7 +291,7 @@ enum AgentFixtures {
     static func connection(_ settings: Settings) throws -> AgentConnection {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("render-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let hooks = ClaudeCodeHooks(settingsURL: folder.appendingPathComponent("settings.json"), helperURL: helper)
+        let hooks = ClaudeCodeHooks(settingsURL: folder.appendingPathComponent("settings.json"), helperURL: helper, telemetry: ClaudeCodeTelemetry())
         switch settings {
         case .missing:
             break
@@ -278,6 +305,47 @@ enum AgentFixtures {
         let connection = AgentConnection(hooks: hooks, installer: HookHelperInstaller(bundled: helper, installed: folder.appendingPathComponent("nexus-hook")))
         connection.refresh()
         return connection
+    }
+
+    static func fill(_ telemetry: AgentTelemetry) {
+        let now = Date().timeIntervalSince(TelemetryFixtures.start)
+        func event(_ name: String, _ session: String, agent: String? = nil, prompt: String, minutesAgo: Double, _ attributes: [String: TelemetryValue]) -> TelemetryEvent {
+            TelemetryFixtures.event(name, session: session, agent: agent, prompt: prompt, after: now - minutesAgo * 60, attributes)
+        }
+        func call(_ session: String, agent: String? = nil, prompt: String, minutesAgo: Double, cached: Double, cost: Double, model: String = "claude-opus-5-5") -> TelemetryEvent {
+            event("api_request", session, agent: agent, prompt: prompt, minutesAgo: minutesAgo, [
+                "model": .text(model), "input_tokens": .number(1200), "cache_read_tokens": .number(cached), "output_tokens": .number(840),
+                "cost_usd": .number(cost), "context_window_size": .number(200_000), "duration_ms": .number(cached / 10),
+            ])
+        }
+        func tool(_ session: String, _ tool: String, _ input: String, agent: String? = nil, prompt: String, minutesAgo: Double, seconds: Double, failed: Bool = false) -> TelemetryEvent {
+            event("tool_result", session, agent: agent, prompt: prompt, minutesAgo: minutesAgo, [
+                "tool_name": .text(tool), "tool_input": .text(input), "success": .text(failed ? "false" : "true"), "duration_ms": .number(seconds * 1000),
+                "error": failed ? .text("Exit code 1") : .text(""),
+            ])
+        }
+        let events = [
+            event("user_prompt", "lead", prompt: "a", minutesAgo: 90, ["prompt": .text("What's left in the Todo column?")]),
+            call("lead", prompt: "a", minutesAgo: 89.8, cached: 24_000, cost: 0.11),
+            event("assistant_response", "lead", prompt: "a", minutesAgo: 89.7, ["response": .text("Three issues: PER-118, PER-120 and PER-119. PER-119 is blocked by PER-120.")]),
+            event("user_prompt", "lead", prompt: "b", minutesAgo: 41, ["prompt": .text("Take PER-118 and PER-120. Use one subagent for each and show me the diffs before you open any PR.")]),
+            call("lead", prompt: "b", minutesAgo: 40.8, cached: 61_000, cost: 0.42),
+            tool("lead", "Read", #"{"file_path":"/Users/example/Projects/orbit/DESIGN.md"}"#, prompt: "b", minutesAgo: 40.6, seconds: 0.02),
+            call("lead", agent: "w1", prompt: "b", minutesAgo: 22, cached: 38_000, cost: 0.3, model: "claude-sonnet-5-5"),
+            tool("lead", "Bash", #"{"command":"swift test --filter SettingsSyncTests"}"#, agent: "w1", prompt: "b", minutesAgo: 12, seconds: 48, failed: true),
+            tool("lead", "Edit", #"{"file_path":"/Users/example/Projects/orbit/SettingsSync.swift"}"#, agent: "w1", prompt: "b", minutesAgo: 8, seconds: 0.1),
+            tool("lead", "Bash", #"{"command":"swift test --filter SettingsSyncTests"}"#, agent: "w1", prompt: "b", minutesAgo: 4, seconds: 51),
+            call("lead", agent: "w2", prompt: "b", minutesAgo: 3, cached: 12_000, cost: 0.04, model: "claude-haiku-5-5"),
+            call("lead", prompt: "b", minutesAgo: 1.5, cached: 164_000, cost: 0.61),
+            event("assistant_response", "lead", prompt: "b", minutesAgo: 1.4, ["response": .text("PER-118's tests pass now. PER-120's agent is waiting for you to allow a command.")]),
+            event("user_prompt", "orbit", prompt: "c", minutesAgo: 25, ["prompt": .text("Fix the flaky sync test")]),
+            call("orbit", prompt: "c", minutesAgo: 24, cached: 52_000, cost: 0.37),
+            tool("orbit", "Grep", #"{"pattern":"SyncTests"}"#, prompt: "c", minutesAgo: 23, seconds: 0.3),
+            event("api_error", "orbit", prompt: "c", minutesAgo: 14, ["model": .text("claude-opus-5-5"), "status_code": .text("529"), "error": .text("Overloaded")]),
+            call("orbit", prompt: "c", minutesAgo: 2, cached: 88_000, cost: 0.33),
+            call("atlas", prompt: "d", minutesAgo: 9, cached: 20_000, cost: 0.12),
+        ]
+        telemetry.receive(events.sorted { $0.time < $1.time })
     }
 
     static func fill(_ model: AgentsModel) async {
@@ -300,7 +368,7 @@ enum AgentFixtures {
         send(.promptSubmitted, "orbit", cwd: orbit, activity: "Thinking", name: "Fix the flaky sync test", minutesAgo: 25)
         send(.toolStarted, "orbit", cwd: orbit, activity: "Running swift test --filter SyncTests", minutesAgo: 0.5)
         send(.started, "atlas", cwd: "/Users/example/Projects/atlas", name: "Explain the build graph", minutesAgo: 60)
-        send(.turnEnded, "atlas", cwd: "/Users/example/Projects/atlas", activity: "Reading Package.swift", minutesAgo: 8)
+        send(.turnEnded, "atlas", cwd: "/Users/example/Projects/atlas", minutesAgo: 8)
         send(.started, "dot", cwd: "/Users/example/dotfiles", minutesAgo: 70)
         send(.ended, "dot", cwd: "/Users/example/dotfiles", activity: "Editing .zshrc", minutesAgo: 35)
         send(.started, "scratch", cwd: "/Users/example/scratch", minutesAgo: 5)

@@ -252,6 +252,10 @@ these sizes with it instead of fixing them.
 | `size.palette` | 560 | Width of the command palette. |
 | `size.settings` | 560 | Width of the settings window. |
 | `size.sidebar` | 220 | Width an app's sidebar opens at, and its minimum, so a label fits beside its badge and shortcut hint. |
+| `size.meter` | 4 | Height of a [meter](#meter). |
+| `size.bar` | 8 | Height of a bar in a [bar list](#bar-list). |
+| `size.sprite` | 40 | Width and height of an agent's pixel-art cat outside the [Room](#agents). |
+| `size.agents` | 280 | Width of the column of session cards on the [Agents](#agents) screen. |
 | `size.window` | 1100 | Width an app's main window opens at the first time, so rows show everything. |
 | `size.window-height` | 700 | Height an app's main window opens at the first time. |
 
@@ -422,6 +426,31 @@ the same badge without its label, so `size.icon-sm` wide plus its padding.
 Only a badge with an icon can drop its label. Give it the label as its
 accessible name and tooltip.
 
+### Meter
+
+Shows how full something is, such as an agent's context window.
+
+| Part | Spec |
+| --- | --- |
+| Height | `size.meter`, `radius.full` |
+| Track | `color.border` |
+| Fill | `color.accent`, or `color.warning` from 80% |
+
+Always put the value next to it as text, such as "45% context".
+
+### Bar list
+
+Compares a few amounts, such as tokens by model. Each line has a label, a bar
+and the value.
+
+| Part | Spec |
+| --- | --- |
+| Label and value | `font.style.code`; the label in `color.text-primary`, the value in `color.text-secondary`, lined up at the trailing edge |
+| Bar | Height `size.bar`, `radius.sm`, `color.accent` on a `color.border` track. The longest bar fills the track |
+| Failed part | `color.error`, at the bar's end. The value says how many failed |
+
+Sort by value, largest first.
+
 ### Code block
 
 Shows code or a file's contents to read or copy, such as a change Nexus is
@@ -523,6 +552,31 @@ whole list can take more than a second to load.
   than its row separately, with a [placeholder badge](#badge) until it arrives.
 - A list may show the rows saved from the last launch while it loads. Say that
   they're saved, and how old they are, until the fresh rows replace them.
+
+### Agents
+
+Shows what every agent on this Mac is doing: a column of session cards, and
+next to it one of four pages about them. The pages are in a segmented control,
+with the keys 1 to 4.
+
+| Part | Spec |
+| --- | --- |
+| Session card | A [card](#card), `size.agents` wide with its padding, with `space.md` padding. A `size.focus-ring` wide bar along its leading edge in the state's color: `color.accent` working, `color.warning` needs you, `color.success` finished, `color.border-strong` idle. One that needs the user also has a `color.warning` tint at `opacity.tint` |
+| Card content | The cat at `size.sprite`, the name in `font.style.body` weight 600, the state as words in `font.style.caption` in the state's color, then tokens, cost and a context [meter](#meter) |
+| Subagents | One line each under their session: a state icon, the name and its cost. Finished ones after the first few are counted, not listed |
+| Selected | The selected state of a [list row](#list-row). The pages then show only that session or subagent, and say so next to a "Show all" button |
+| Room | One desk per session, with its cat and a screen that shows its subagents |
+
+- Cards that need the user come first, as [list rows](#list-row) do.
+- ↵ opens the selected session's transcript, / searches the events, and esc
+  clears the selection.
+- The Room and the cats are pictures, like the [app icon](#app-icon). Their
+  scenery has fixed colors that look the same in both modes and aren't tokens.
+  What carries meaning does use tokens, in their dark values: a cat's eyes and
+  its screen take its state's color.
+- A picture never says something that isn't also there as text: each desk has
+  its session's name and state under it.
+- Cats blink while they work or wait. They're still with reduced motion.
 
 ### Search
 

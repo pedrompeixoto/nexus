@@ -238,7 +238,7 @@ struct AgentsModelTests {
         clock.now = clock.now.addingTimeInterval(60)
         model.prune()
         #expect(Set(model.sessions.keys) == ["claude-code:lead", "claude-code:live"])
-        #expect(model.selection == model.rows.first?.id)
+        #expect(model.selection == nil)
     }
 
     @Test func prunesASessionsSubagentsWithIt() {

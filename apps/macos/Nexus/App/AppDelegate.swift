@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let babysitters: BabysitterModel
     let agents: AgentsModel
     let agentConnection = AgentConnection()
+    let agentTelemetry = AgentTelemetry()
     let agentPreferences = AgentPreferences()
     private var watching: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sessionStatus: { [agents] in agents.sessions[AgentSession.key(.claudeCode, $0)]?.status }
         )
         super.init()
+        agents.onEvent = { [agentTelemetry] in agentTelemetry.receive($0) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await notifier.refreshPermission() }
         agentConnection.installer.refreshIfInstalled()
         agents.startListening()
+        Task { await agentTelemetry.startReceiving() }
         trackingAgents = Task { await agents.run() }
         babysitting = Task { await babysitters.run() }
     }
@@ -60,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         trackingAgents?.cancel()
         babysitting?.cancel()
         agents.stopListening()
+        agentTelemetry.stopReceiving()
         // Otherwise a running setup script outlives Nexus.
         dotfiles.cancel()
         reviews.stopForQuit()

@@ -3,7 +3,7 @@
   "$extensions": {
     "nexus": {
       "name": "Nexus design system",
-      "version": "2.5.0"
+      "version": "2.6.0"
     }
   },
   "font": {
@@ -263,6 +263,34 @@
         "unit": "px"
       },
       "$description": "Width an app's sidebar opens at, and its minimum."
+    },
+    "meter": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Height of a meter."
+    },
+    "bar": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Height of a bar in a bar list."
+    },
+    "sprite": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      },
+      "$description": "Width and height of an agent's pixel-art cat outside the Room."
+    },
+    "agents": {
+      "$value": {
+        "value": 280,
+        "unit": "px"
+      },
+      "$description": "Width of the column of session cards on the Agents screen."
     },
     "window": {
       "$value": {
