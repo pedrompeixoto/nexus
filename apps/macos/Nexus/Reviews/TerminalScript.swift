@@ -1,12 +1,12 @@
-import AppKit
+import Foundation
 
-/// A script that Terminal runs in a new window: one program in one folder,
+/// A script that a terminal runs in a new window: one program in one folder,
 /// with its own environment.
 nonisolated struct TerminalScript: Sendable {
     let arguments: [String]
     let folder: String
     let environment: [String: String]
-    /// The environment Nexus has. Terminal's is much the same, so the script
+    /// The environment Nexus has. The terminal's is much the same, so the script
     /// only sets what's different.
     let base: [String: String]
     /// Gets the program's process ID before it starts.
@@ -29,16 +29,6 @@ nonisolated struct TerminalScript: Sendable {
     func write(to file: URL) throws {
         try text.write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
-    }
-
-    private static let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-
-    @MainActor static func open(_ script: URL) {
-        NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
-    }
-
-    @MainActor static func showTerminal() {
-        NSWorkspace.shared.openApplication(at: terminal, configuration: NSWorkspace.OpenConfiguration())
     }
 }
 

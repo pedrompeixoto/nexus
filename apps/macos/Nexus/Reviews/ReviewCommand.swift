@@ -12,7 +12,7 @@ import Foundation
 /// isn't read-only. The review runs with `-p`, where nobody can answer, so
 /// `--permission-prompts none` turns every prompt into a denial. On top of
 /// that, deny rules block the commands that write to GitHub, since they win
-/// over a skill's `allowed-tools` and over a "yes" in Terminal, and Git's push
+/// over a skill's `allowed-tools` and over a "yes" in a terminal, and Git's push
 /// URL is rewritten to one that can't connect. Nothing touches the user's own
 /// Claude Code settings.
 nonisolated struct ReviewCommand: Equatable, Sendable {
@@ -74,7 +74,7 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
         ] + restrictionArguments
     }
 
-    /// Opens the finished review in Terminal, with the same restrictions.
+    /// Opens the finished review in a terminal, with the same restrictions.
     /// There the user answers any prompt themselves.
     var resumeArguments: [String] {
         ["--resume", sessionID] + restrictionArguments

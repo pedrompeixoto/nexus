@@ -4,7 +4,7 @@ import Foundation
 /// An agent that watches one of the user's pull requests, kept between launches.
 nonisolated struct Babysitter: Identifiable, Equatable, Codable, Sendable {
     enum Status: Equatable, Codable, Sendable {
-        /// Making the worktree, and waiting for Terminal to start the session.
+        /// Making the worktree, and waiting for the terminal to start the session.
         case starting
         case watching
         case failed(ReviewProblem)
@@ -24,8 +24,10 @@ nonisolated struct Babysitter: Identifiable, Equatable, Codable, Sendable {
     /// Set once the worktree exists.
     var publishing: Publishing?
     var sessionID: String?
-    /// When Terminal was asked to open the session.
+    /// When the terminal was asked to open the session.
     var openedAt: Date?
+    /// Nil before it was opened, and from before there was a choice: then it's in Terminal.
+    var terminal: TerminalApp?
     /// `claude` itself, once it runs.
     var process: ProcessIdentity?
 

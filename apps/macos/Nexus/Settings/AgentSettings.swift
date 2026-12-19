@@ -5,15 +5,17 @@ struct AgentSettings: View {
     let connection: AgentConnection
     let agents: AgentsModel
     @Bindable var preferences: AgentPreferences
+    @Bindable var terminals: TerminalSettings
 
     @State private var showsPreview: Bool
     @Environment(\.revealSetting) private var revealSetting
     private static let previewID = "agents.preview"
 
-    init(connection: AgentConnection, agents: AgentsModel, preferences: AgentPreferences, showsPreview: Bool = false) {
+    init(connection: AgentConnection, agents: AgentsModel, preferences: AgentPreferences, terminals: TerminalSettings, showsPreview: Bool = false) {
         self.connection = connection
         self.agents = agents
         self.preferences = preferences
+        self.terminals = terminals
         _showsPreview = State(initialValue: showsPreview)
     }
 
@@ -28,6 +30,7 @@ struct AgentSettings: View {
                 }
             }
             listenerRow
+            terminalRow
             SettingsTextRow(
                 label: "Linear workspace",
                 text: $preferences.linearWorkspaceInput,
@@ -36,9 +39,13 @@ struct AgentSettings: View {
                 error: preferences.isWorkspaceInputValid ? nil : "Use the workspace's URL key, such as acme in linear.app/acme."
             )
         }
-        .onAppear { connection.refresh() }
+        .onAppear {
+            connection.refresh()
+            terminals.refresh()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             connection.refresh()
+            terminals.refresh()
         }
         .onChange(of: connection.state) { _, state in
             if state == .connected { showsPreview = false }
@@ -190,6 +197,25 @@ struct AgentSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             CodeBlock(text: variables)
+        }
+    }
+
+    @ViewBuilder private var terminalRow: some View {
+        if terminals.installed.count > 1 {
+            SettingsRow("Terminal", subtitle: "Reviews and babysitters open in \(terminals.current.name). Babysitters that already run stay where they are.") {
+                Picker("Terminal", selection: $terminals.current) {
+                    ForEach(terminals.installed) { terminal in
+                        Text(terminal.name).tag(terminal)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        } else {
+            SettingsRow("Terminal", subtitle: "Reviews and babysitters open in Terminal. Install Ghostty or iTerm2 to choose it here.") {
+                EmptyView()
+            }
         }
     }
 

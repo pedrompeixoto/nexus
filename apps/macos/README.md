@@ -233,9 +233,13 @@ saves nothing.
 ## Local reviews
 
 r reviews the selected pull request with Claude Code on this Mac, t opens the
-finished review's session in Terminal, and x stops or removes it. The row's
+finished review's session in your terminal, and x stops or removes it. The row's
 button, its context menu and the command palette do the same. The first review
 of a repo asks for its local clone, and Nexus remembers the folder.
+
+Choose the terminal for reviews and babysitters in Settings, under Agents:
+Terminal, or Ghostty or iTerm2 if they're installed. A babysitter that already
+runs stays in the one it was opened in.
 
 1. Nexus fetches the pull request's latest commit (`refs/pull/<number>/head`)
    into your clone and adds a separate worktree for it. Your branch, index and
@@ -256,7 +260,7 @@ The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
   isn't read-only. Bypassing permission checks is turned off.
 - Deny rules block edits, `git push`, `gh api` and the `gh` commands that
   comment, approve or merge, and Git's push URL is rewritten to one that can't
-  connect. These also hold when you open the session in Terminal.
+  connect. These also hold when you open the session in a terminal.
 
 If Nexus quits during a review, the review stops and can be retried. A review of
 a pull request that left the list, such as a merged one, can still be opened or
@@ -264,10 +268,10 @@ removed from the command palette.
 
 ## Babysitting
 
-b starts a Claude Code session in Terminal that watches the selected pull
+b starts a Claude Code session in your terminal that watches the selected pull
 request, if it's one of yours. When CI fails or somebody comments, it proposes a
 fix, a reply or both, or says that nothing needs doing. The row says Watching or
-Needs me, and Nexus alerts you through the Agents screen. b then brings Terminal
+Needs me, and Nexus alerts you through the Agents screen. b then brings the terminal
 to the front, and B stops it. The row's button, its context menu and the command
 palette do the same.
 

@@ -12,6 +12,7 @@ struct BabysitterModelTests {
     private let remote: URL
     private let environment: [String: String]
     private let store = MemoryStore()
+    private let terminals = TerminalSettings.fake(installed: TerminalApp.supported)
     private let activity = FakeActivity()
     private let sessions = Sessions()
     private let pr = PullRequest(
@@ -23,6 +24,8 @@ struct BabysitterModelTests {
     @MainActor private final class Sessions {
         var processes: [Process] = []
         var opened: [URL] = []
+        var openedIn: [TerminalApp] = []
+        var shown: [TerminalApp] = []
         var status: AgentStatus?
         var time = Date(timeIntervalSince1970: 1000)
 
@@ -287,13 +290,40 @@ struct BabysitterModelTests {
         await model.settle()
     }
 
+    /// The choice is for new sessions. One that runs is still where it was opened.
+    @Test func showsTheTerminalTheSessionIsIn() async throws {
+        terminals.current = .ghostty
+        let first = model()
+        first.start(pr)
+        try await untilWatching(first)
+        terminals.current = .iTerm
+        #expect(first.terminal(of: "pr") == .ghostty)
+
+        let relaunched = model()
+        relaunched.perform(.show, on: pr)
+        #expect(sessions.openedIn == [.ghostty])
+        #expect(sessions.shown == [.ghostty])
+        relaunched.stop("pr")
+        await relaunched.settle()
+
+        relaunched.start(pr)
+        try await untilWatching(relaunched)
+        #expect(sessions.openedIn == [.ghostty, .iTerm])
+        relaunched.stop("pr")
+        await relaunched.settle()
+    }
+
     // MARK: - Helpers
 
     private func model() -> BabysitterModel {
         BabysitterModel(
-            root: babysitters, clones: CloneFolders(store: store, chooseFolder: { [clone] _, _ in clone }), loader: activity,
+            root: babysitters, clones: CloneFolders(store: store, chooseFolder: { [clone] _, _ in clone }), terminals: terminals, loader: activity,
             sessionStatus: { [sessions] _ in sessions.status }, installHook: { "true" }, environment: environment, fallbackDirectories: [],
-            openTerminal: { [sessions] in sessions.open($0) }, showTerminal: {}, now: { [sessions] in sessions.time }
+            openTerminal: { [sessions] script, terminal in
+                sessions.openedIn.append(terminal)
+                sessions.open(script)
+            },
+            showTerminal: { [sessions] in sessions.shown.append($0) }, now: { [sessions] in sessions.time }
         )
     }
 

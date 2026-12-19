@@ -60,7 +60,7 @@ struct RenderSnapshots {
                 let view = SettingsView(
                     alertSettings: settings, notifier: notifier, commentWatcher: watcher, dotfilesSettings: dotfiles,
                     agentConnection: try AgentFixtures.connection(.missing), agents: AgentFixtures.model(),
-                    agentPreferences: AgentFixtures.preferences()
+                    agentPreferences: AgentFixtures.preferences(), terminals: .fake(installed: TerminalApp.supported)
                 ).ignoresSafeArea()
                 let png = try await render(view, appearance: appearance, size: nil)
                 try png.write(to: folder.appendingPathComponent("settings-dotfiles-\(name)-\(mode).png"))
@@ -94,7 +94,7 @@ struct RenderSnapshots {
                     alertSettings: settings, notifier: notifier, commentWatcher: watcher,
                     dotfilesSettings: DotfilesSettings(store: MemoryStore()),
                     agentConnection: try AgentFixtures.connection(.connected), agents: AgentFixtures.model(),
-                    agentPreferences: AgentFixtures.preferences()
+                    agentPreferences: AgentFixtures.preferences(), terminals: .fake(installed: TerminalApp.supported)
                 ).ignoresSafeArea()
                 let png = try await render(view, appearance: appearance, size: nil)
                 try png.write(to: folder.appendingPathComponent("settings-\(name)-\(mode).png"))
@@ -224,8 +224,10 @@ extension RenderSnapshots {
                 if disconnect { connection.disconnect() }
                 let preferences = AgentFixtures.preferences()
                 if name == "malformed" { preferences.linearWorkspaceInput = "acme corp" }
+                let terminals = TerminalSettings.fake(installed: name == "disconnected" ? [.terminal] : name == "connected" ? TerminalApp.supported : [.terminal, .ghostty])
+                if name != "disconnected" { terminals.current = .ghostty }
                 let view = VStack(alignment: .leading, spacing: Spacing.xl) {
-                    AgentSettings(connection: connection, agents: AgentFixtures.model(), preferences: preferences, showsPreview: preview)
+                    AgentSettings(connection: connection, agents: AgentFixtures.model(), preferences: preferences, terminals: terminals, showsPreview: preview)
                 }
                 .padding(Spacing.xxl)
                 .frame(width: Size.settings)
@@ -249,7 +251,7 @@ enum AgentFixtures {
     static func shell(
         selection: SidebarItem = .agents,
         pullRequests: PullRequestsModel = PullRequestsModel(loader: FakeLoader()),
-        reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())),
+        reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake()),
         babysitters: BabysitterModel = BabysitFixtures.model(),
         dotfiles: DotfilesModel = RenderSnapshots.unconfiguredDotfiles(),
         agents: AgentsModel = model(),
@@ -528,7 +530,7 @@ extension RenderSnapshots {
             for (name, problem) in failures {
                 let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
                 await model.refresh()
-                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), showing: [
+                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake(), showing: [
                     ReviewFixtures.review(.ready, of: rows[0]), ReviewFixtures.review(.failed(problem), of: rows[1]),
                     ReviewFixtures.review(.reviewing, of: rows[3]),
                 ])
@@ -556,7 +558,7 @@ extension RenderSnapshots {
                     asking, BabysitFixtures.babysitter(.failed(.sessionEnded), of: Fixtures.mine[1]),
                 ] + Fixtures.mine.dropFirst(2).prefix(1).map { BabysitFixtures.babysitter(.watching, of: $0) }) { $0 == "asking" ? .needsMe : nil }
                 if name == "wide" { babysitters.showProblem(of: Fixtures.mine[1].id) }
-                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), showing: [
+                let reviews = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake(), showing: [
                     ReviewFixtures.review(.ready, of: Fixtures.mine[0]),
                 ])
                 model.selection = Fixtures.mine[0].id
@@ -578,7 +580,7 @@ extension RenderSnapshots {
             let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
             await model.refresh()
             model.selection = Fixtures.selectedID
-            let list = NSHostingController(rootView: PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())), babysitters: BabysitFixtures.model()))
+            let list = NSHostingController(rootView: PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake()), babysitters: BabysitFixtures.model()))
                 .sizeThatFits(in: CGSize(width: 1, height: Self.windowSize.height)).width
             let size = CGSize(width: (Size.sidebar + Size.border + list).rounded(.up), height: Self.windowSize.height)
             let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)

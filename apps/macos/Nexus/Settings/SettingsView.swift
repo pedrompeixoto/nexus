@@ -9,12 +9,13 @@ struct SettingsView: View {
     let agentConnection: AgentConnection
     let agents: AgentsModel
     let agentPreferences: AgentPreferences
+    let terminals: TerminalSettings
 
     var body: some View {
         SettingsPage {
             NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher)
             DotfilesSettingsSection(settings: dotfilesSettings)
-            AgentSettings(connection: agentConnection, agents: agents, preferences: agentPreferences)
+            AgentSettings(connection: agentConnection, agents: agents, preferences: agentPreferences, terminals: terminals)
         }
     }
 }

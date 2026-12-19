@@ -30,6 +30,7 @@ struct ReviewNoticeBanner: View {
     /// The fixes on offer, the best one first. Empty if the pull request left the list.
     let actions: [ReviewAction]
     let review: Review?
+    let terminal: TerminalApp
     let perform: (ReviewAction) -> Void
     let dismiss: () -> Void
 
@@ -39,16 +40,16 @@ struct ReviewNoticeBanner: View {
             message: notice.problem.message(repository: notice.repository),
             needsClaude: notice.problem.fix == .installClaude,
             fixes: actions.filter { $0 != .remove }.map { action in
-                .init(title: Self.title(action), systemImage: action.systemImage(for: review)) { perform(action) }
+                .init(title: title(action), systemImage: action.systemImage(for: review)) { perform(action) }
             },
             dismiss: dismiss
         )
     }
 
-    private static func title(_ action: ReviewAction) -> String {
+    private func title(_ action: ReviewAction) -> String {
         switch action {
         case .chooseFolder: "Choose folder…"
-        case .openSession: "Open in Terminal"
+        case .openSession: "Open in \(terminal.name)"
         default: "Retry"
         }
     }

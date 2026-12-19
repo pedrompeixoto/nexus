@@ -37,7 +37,8 @@ struct NexusApp: App {
                 dotfilesSettings: appDelegate.dotfilesSettings,
                 agentConnection: appDelegate.agentConnection,
                 agents: appDelegate.agents,
-                agentPreferences: appDelegate.agentPreferences
+                agentPreferences: appDelegate.agentPreferences,
+                terminals: appDelegate.terminals
             )
         }
     }
