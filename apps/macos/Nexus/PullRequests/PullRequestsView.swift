@@ -5,6 +5,7 @@ struct PullRequestsView: View {
     let model: PullRequestsModel
     let reviews: ReviewsModel
     let babysitters: BabysitterModel
+    let showDraftReplies: (PullRequest.ID) -> Void
 
     @Environment(\.paletteRegistry) private var palette
     /// The list, or the message in its place when nothing matches.
@@ -23,12 +24,16 @@ struct PullRequestsView: View {
     /// Before a finished review or a babysitter's proposal goes, since that can't be undone.
     private struct Confirmation {
         let title: String
-        var message = "This deletes the finished review and its worktree. Your clone isn't touched."
+        var message = "This deletes the finished review, its draft replies and its worktree. Your clone and comments on GitHub aren't touched."
         let button: String
         let confirm: () -> Void
     }
 
-    init(model: PullRequestsModel, reviews: ReviewsModel, babysitters: BabysitterModel) {
+    init(
+        model: PullRequestsModel, reviews: ReviewsModel, babysitters: BabysitterModel,
+        showDraftReplies: @escaping (PullRequest.ID) -> Void = { _ in }
+    ) {
+        self.showDraftReplies = showDraftReplies
         self.model = model
         self.reviews = reviews
         self.babysitters = babysitters
@@ -86,6 +91,7 @@ struct PullRequestsView: View {
             selected.map { review($0, action) }
         } + ReviewPalette.otherReviews(
             reviews.reviews.values.filter { !listed.contains($0.id) && $0.id != selected?.id },
+            draftReplies: { showDraftReplies($0.id) },
             open: { reviews.openSession($0.id) },
             remove: { review in
                 remove("\(review.target.repository)#\(review.target.number)", asks: ReviewAction.remove.asks(for: review)) {
@@ -141,6 +147,7 @@ struct PullRequestsView: View {
     }
 
     private func review(_ pr: PullRequest, _ action: ReviewAction) {
+        if action == .draftReplies { return showDraftReplies(pr.id) }
         guard action.asks(for: reviews[pr.id]) else { return reviews.perform(action, on: pr) }
         if action == .remove {
             remove(pr.reference, asks: true) { reviews.perform(action, on: pr) }

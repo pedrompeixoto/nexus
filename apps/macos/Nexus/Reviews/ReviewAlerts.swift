@@ -9,14 +9,14 @@ nonisolated enum ReviewAlerts {
             id: "review-\(review.runID.uuidString.lowercased())",
             title: "Review ready",
             subtitle: "\(target.repository) #\(target.number)",
-            body: "Select it in Pull requests and press t to read the findings.",
+            body: "Read the findings and post your replies.",
             spokenText: "The review of \(target.repository.split(separator: "/").last ?? "") number \(target.number) is ready",
             url: url(for: review.id),
             group: "reviews"
         )
     }
 
-    /// Opens Nexus with the pull request selected.
+    /// Opens Nexus with the review's draft replies.
     static func url(for pullRequest: PullRequest.ID) -> URL {
         var components = URLComponents()
         components.scheme = AgentsModel.alertScheme

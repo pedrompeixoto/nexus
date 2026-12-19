@@ -71,20 +71,49 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
             "--output-format", "text",
             "--permission-prompts", "none",
             "--append-system-prompt", context,
-        ] + restrictionArguments
+        ] + restrictionArguments()
     }
+
+    /// Writes a reply for each finding, once the review is done. It works on a
+    /// copy of the session that isn't saved, so the session in Terminal ends
+    /// with the review.
+    var draftArguments: [String] {
+        [
+            "-p",
+            "--resume", sessionID, "--fork-session", "--no-session-persistence",
+            "--output-format", "json",
+            "--json-schema", Self.draftSchema,
+            "--permission-prompts", "none",
+        ] + restrictionArguments(tools: "Read,Grep,Glob")
+    }
+
+    static let draftPrompt = """
+        Turn the findings of your review into comments for the pull request, one per finding and in the same order. \
+        For each one give: file (relative to the repository) and line, as in the finding, if it's about one; \
+        severity; problem: what's wrong and what happens because of it, in a sentence or two; and reply: the comment to post \
+        on that line, written to the author by the person who reviews. Keep a reply short and plain. Say what goes wrong, \
+        suggest a fix, and don't repeat the file and line. Only include what your review reported. \
+        If it reported nothing, return an empty list.
+        """
+
+    static let draftSchema = #"""
+        {"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","items":\#
+        {"type":"object","additionalProperties":false,"required":["severity","problem","reply"],"properties":{\#
+        "file":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["important","minor"]},\#
+        "problem":{"type":"string"},"reply":{"type":"string"}}}}}}
+        """#
 
     /// Opens the finished review in Terminal, with the same restrictions.
     /// There the user answers any prompt themselves.
     var resumeArguments: [String] {
-        ["--resume", sessionID] + restrictionArguments
+        ["--resume", sessionID] + restrictionArguments()
     }
 
     /// `--disallowedTools` takes a list, so it goes last.
-    var restrictionArguments: [String] {
+    private func restrictionArguments(tools: String = tools) -> [String] {
         [
             "--restricted",
-            "--tools", Self.tools,
+            "--tools", tools,
             "--permission-mode", Self.permissionMode,
             "--settings", settingsFile.path,
             "--strict-mcp-config",

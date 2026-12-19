@@ -16,7 +16,7 @@ struct ReviewCommandTests {
 
     /// In the review, and in the session opened from it.
     @Test func everyRunIsRestricted() throws {
-        for arguments in [command.reviewArguments, command.resumeArguments] {
+        for arguments in [command.reviewArguments, command.draftArguments, command.resumeArguments] {
             #expect(arguments.contains("--restricted"))
             #expect(arguments.contains("--strict-mcp-config"))
             #expect(arguments[try #require(arguments.firstIndex(of: "--permission-mode")) + 1] == "manual")
@@ -28,6 +28,17 @@ struct ReviewCommandTests {
         }
         let prompts = try #require(command.reviewArguments.firstIndex(of: "--permission-prompts"))
         #expect(command.reviewArguments[prompts + 1] == "none")
+    }
+
+    @Test func draftsComeFromACopyOfTheSessionThatIsntSaved() throws {
+        let arguments = command.draftArguments
+        #expect(arguments[try #require(arguments.firstIndex(of: "--resume")) + 1] == "id")
+        #expect(arguments.contains("--fork-session"))
+        #expect(arguments.contains("--no-session-persistence"))
+        #expect(arguments[try #require(arguments.firstIndex(of: "--tools")) + 1] == "Read,Grep,Glob")
+        #expect(arguments[try #require(arguments.firstIndex(of: "--permission-prompts")) + 1] == "none")
+        let schema = arguments[try #require(arguments.firstIndex(of: "--json-schema")) + 1]
+        #expect(try JSONSerialization.jsonObject(with: Data(schema.utf8)) is [String: Any])
     }
 
     @Test func settingsTurnOffBypassAndSkillCommands() throws {
