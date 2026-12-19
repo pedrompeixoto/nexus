@@ -39,6 +39,12 @@ nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
+/// What an agent does on this Mac for a pull request.
+nonisolated enum AgentJob: Sendable {
+    case review, babysitter
+}
+
+/// Why a local agent couldn't start or finish.
 nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
     case claudeMissing
     /// The remembered folder is gone.
@@ -51,6 +57,8 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
     case couldNotStart(String)
     case agentFailed(status: Int32, detail: String?)
     case interrupted
+    /// The session ended in Terminal, and the babysitter with it.
+    case sessionEnded
 
     enum Fix: Equatable, Sendable {
         case chooseFolder, installClaude, openSession, retry
@@ -59,24 +67,25 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
     static let installCommand = "curl -fsSL https://claude.ai/install.sh | bash"
     static let installURL = URL(string: "https://code.claude.com/docs/en/setup")!
 
-    var title: String {
+    func title(for job: AgentJob = .review) -> String {
         switch self {
         case .claudeMissing: "Claude Code isn't installed"
         case .folderMissing: "The repo's folder is gone"
         case .notARepository: "That folder isn't a Git repo"
         case .notAClone: "That folder is a different repo"
         case .fetchFailed: "Couldn't fetch the pull request"
-        case .worktreeFailed: "Couldn't make the review's worktree"
+        case .worktreeFailed: "Couldn't make the \(job == .review ? "review" : "babysitter")'s worktree"
         case .couldNotStart: "Couldn't start Claude Code"
         case .agentFailed: "The review failed"
-        case .interrupted: "The review stopped when Nexus quit"
+        case .interrupted: job == .review ? "The review stopped when Nexus quit" : "Nexus quit before the babysitter started"
+        case .sessionEnded: "The babysitter's session was closed"
         }
     }
 
-    func message(repository: String) -> String {
+    func message(repository: String, for job: AgentJob = .review) -> String {
         switch self {
         case .claudeMissing:
-            "Nexus reviews with Claude Code, but couldn't find claude on your PATH or in ~/.local/bin. Install it with this command in Terminal, then review again."
+            "Nexus \(job == .review ? "reviews" : "babysits") with Claude Code, but couldn't find claude on your PATH or in ~/.local/bin. Install it with this command in Terminal, then \(job == .review ? "review" : "babysit") again."
         case let .folderMissing(path):
             "Nexus remembered \(path) as your clone of \(repository), but it isn't there anymore. Choose where it is now."
         case let .notARepository(path):
@@ -93,7 +102,9 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
             [detail, "claude exited with status \(status). Open the session in Terminal to see what happened."]
                 .compactMap { $0 }.joined(separator: " ")
         case .interrupted:
-            "Retry to review again, or open the session in Terminal to pick up where it stopped."
+            job == .review ? "Retry to review again, or open the session in Terminal to pick up where it stopped." : "Babysit again to start it."
+        case .sessionEnded:
+            "Nobody is watching the pull request now. Babysit again to go on where it stopped."
         }
     }
 
@@ -103,7 +114,7 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
         case .claudeMissing: .installClaude
         case .folderMissing, .notARepository, .notAClone: .chooseFolder
         case .agentFailed, .interrupted: .openSession
-        case .fetchFailed, .worktreeFailed, .couldNotStart: .retry
+        case .fetchFailed, .worktreeFailed, .couldNotStart, .sessionEnded: .retry
         }
     }
 }

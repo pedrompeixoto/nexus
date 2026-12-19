@@ -9,6 +9,7 @@ struct AppShell: View {
     // keeps their data, selection and scroll position.
     @State private var pullRequests: PullRequestsModel
     let reviews: ReviewsModel
+    let babysitters: BabysitterModel
     let dotfiles: DotfilesModel
     @State private var palette: PaletteRegistry
 
@@ -16,6 +17,7 @@ struct AppShell: View {
         navigation: AppNavigation,
         pullRequests: PullRequestsModel = PullRequestsModel(),
         reviews: ReviewsModel,
+        babysitters: BabysitterModel,
         dotfiles: DotfilesModel,
         agents: AgentsModel,
         agentConnection: AgentConnection,
@@ -28,6 +30,7 @@ struct AppShell: View {
         self.agentPreferences = agentPreferences
         _pullRequests = State(initialValue: pullRequests)
         self.reviews = reviews
+        self.babysitters = babysitters
         self.dotfiles = dotfiles
         _palette = State(initialValue: palette)
     }
@@ -59,7 +62,7 @@ struct AppShell: View {
     @ViewBuilder private var detail: some View {
         switch navigation.selection {
         case .pullRequests, nil:
-            PullRequestsView(model: pullRequests, reviews: reviews)
+            PullRequestsView(model: pullRequests, reviews: reviews, babysitters: babysitters)
         case .dotfiles:
             DotfilesView(model: dotfiles)
         case .agents:

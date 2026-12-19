@@ -4,6 +4,7 @@ import SwiftUI
 struct PullRequestsView: View {
     let model: PullRequestsModel
     let reviews: ReviewsModel
+    let babysitters: BabysitterModel
 
     @Environment(\.paletteRegistry) private var palette
     /// The list, or the message in its place when nothing matches.
@@ -19,16 +20,18 @@ struct PullRequestsView: View {
     /// A row to scroll to that isn't laid out yet, so its place isn't known.
     @State private var rowToReveal: PullRequest.ID?
 
-    /// Before a finished review goes, since that can't be undone.
+    /// Before a finished review or a babysitter's proposal goes, since that can't be undone.
     private struct Confirmation {
         let title: String
+        var message = "This deletes the finished review and its worktree. Your clone isn't touched."
         let button: String
         let confirm: () -> Void
     }
 
-    init(model: PullRequestsModel, reviews: ReviewsModel) {
+    init(model: PullRequestsModel, reviews: ReviewsModel, babysitters: BabysitterModel) {
         self.model = model
         self.reviews = reviews
+        self.babysitters = babysitters
         _place = State(initialValue: ScrollPlace(returningTo: model.place))
     }
 
@@ -60,7 +63,7 @@ struct PullRequestsView: View {
                 isSearching: model.query.isActive, focus: { searchFocused = true }, clear: { model.search(for: "") }
             ) + PullRequestPalette.filterActions(
                 model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
-            ) + reviewActions
+            ) + reviewActions + babysitActions
         })
         .confirmationDialog(
             confirmation?.title ?? "",
@@ -68,8 +71,8 @@ struct PullRequestsView: View {
             presenting: confirmation
         ) { confirmation in
             Button(confirmation.button, role: .destructive, action: confirmation.confirm)
-        } message: { _ in
-            Text("This deletes the finished review and its worktree. Your clone isn't touched.")
+        } message: { confirmation in
+            Text(confirmation.message)
         }
         .onChange(of: showsFilters) { _, shows in
             if !shows { listFocused = true }
@@ -90,6 +93,51 @@ struct PullRequestsView: View {
                 }
             }
         )
+    }
+
+    private var babysitActions: [PaletteEntry] {
+        let selected = model.selectedPullRequest.flatMap { canBabysit($0) ? $0 : nil }
+        let listed = Set(model.loadedRows.map(\.id))
+        return BabysitPalette.actions(selected: selected, state: selected.flatMap { babysitters.state(of: $0.id) }) { action in
+            selected.map { babysit($0, action) }
+        } + BabysitPalette.others(babysitters.babysitters.values.filter { !listed.contains($0.id) && $0.id != selected?.id }) { babysitter in
+            stopBabysitting(babysitter.id, "\(babysitter.target.repository)#\(babysitter.target.number)", .stop)
+        }
+    }
+
+    /// Only the user's own, since the babysitter pushes to the branch.
+    private func canBabysit(_ pr: PullRequest) -> Bool {
+        model[.mine].rows.contains { $0.id == pr.id }
+    }
+
+    private func babysit(_ pr: PullRequest, _ action: BabysitAction) {
+        if action == .stop {
+            stopBabysitting(pr.id, pr.reference, action)
+        } else {
+            babysitters.perform(action, on: pr)
+        }
+    }
+
+    private func stopBabysitting(_ id: PullRequest.ID, _ reference: String, _ action: BabysitAction) {
+        guard action.asks(for: babysitters.state(of: id)) else { return babysitters.stop(id) }
+        confirmation = Confirmation(
+            title: "Stop babysitting \(reference)?", message: "The session waits for your answer. Stopping it drops what it proposed.",
+            button: "Stop Babysitting"
+        ) { babysitters.stop(id) }
+    }
+
+    @ViewBuilder private var babysitNotice: some View {
+        if let notice = babysitters.notice {
+            let pr = (model.loadedRows + model.rows).first { $0.id == notice.id }
+            BabysitNoticeBanner(
+                notice: notice,
+                actions: pr == nil ? [] : BabysitAction.available(for: babysitters.state(of: notice.id)),
+                perform: { action in pr.map { babysit($0, action) } },
+                dismiss: babysitters.dismissNotice
+            )
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.top, Spacing.lg)
+        }
     }
 
     private func review(_ pr: PullRequest, _ action: ReviewAction) {
@@ -164,6 +212,7 @@ struct PullRequestsView: View {
                         .padding(.top, Spacing.lg)
                 }
                 reviewNotice
+                babysitNotice
                 if let message = model.partialErrors.first {
                     PartialResultsNotice(message: message)
                         .padding(.horizontal, Spacing.xxl)
@@ -279,6 +328,11 @@ struct PullRequestsView: View {
                 model.selection = pr.id
                 review(pr, action)
             },
+            babysitters: babysitters,
+            onBabysit: section == .mine ? { pr, action in
+                model.selection = pr.id
+                babysit(pr, action)
+            } : nil,
             onLoadPage: { loadPage(of: section) },
             onPageRowMoved: { old, new in
                 place.pageRowMoved(of: section, to: new)
@@ -332,6 +386,11 @@ struct PullRequestsView: View {
         if model.hasNoMatches { return .ignored }
         if let pr = model.selectedPullRequest, let action = ReviewAction.action(for: press.characters, review: reviews[pr.id]) {
             review(pr, action)
+            return .handled
+        }
+        if let pr = model.selectedPullRequest, canBabysit(pr),
+           let action = BabysitAction.action(for: press.characters, state: babysitters.state(of: pr.id)) {
+            babysit(pr, action)
             return .handled
         }
         // Then a button in the list has focus, and ↵ is for that.
@@ -510,6 +569,8 @@ private struct PullRequestSectionView: View {
     let onCopy: (PullRequest) -> Void
     let reviews: [PullRequest.ID: Review]
     let onReview: (PullRequest, ReviewAction) -> Void
+    let babysitters: BabysitterModel
+    let onBabysit: ((PullRequest, BabysitAction) -> Void)?
     let onLoadPage: () -> Void
     let onPageRowMoved: (_ old: CGRect, _ new: CGRect) -> Void
     let onRowsMoved: ([PullRequest], CGRect) -> Void
@@ -573,7 +634,9 @@ private struct PullRequestSectionView: View {
                         open: { onOpen(pr) },
                         copy: { onCopy(pr) },
                         review: reviews[pr.id],
-                        onReview: { onReview(pr, $0) }
+                        onReview: { onReview(pr, $0) },
+                        babysitter: babysitters.state(of: pr.id),
+                        onBabysit: onBabysit.map { onBabysit in { onBabysit(pr, $0) } }
                     )
                 }
                 .id(pr.id)
