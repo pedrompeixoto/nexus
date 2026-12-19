@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import SwiftUI
 
 extension AgentMood {
@@ -35,76 +37,147 @@ extension AgentSession {
     }
 }
 
-/// An agent's cat. Its eyes show the mood.
+/// What a cat does at one moment.
+nonisolated struct CatPose: Equatable, Sendable {
+    enum Paws: Equatable, Sendable {
+        case resting
+        /// Both on the keyboard, or one lifted off it.
+        case onKeys, leftLifted, rightLifted
+        case waveOut, waveIn
+    }
+
+    var paws = Paws.resting
+    /// Whether its eyes are open, or the mark next to a waving cat shows.
+    var isLit = true
+}
+
+/// An agent's cat. Its eyes show the mood. It types while it works, and waves
+/// when it needs the user.
 struct AgentCat: View {
     let mood: AgentMood
-    let collar: Color
+    let session: AgentSession
+    var side = Size.sprite
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isAppVisible = NSApplication.shared.occlusionState.contains(.visible)
 
     var body: some View {
-        TimelineView(CatSchedule(mood: reduceMotion ? .idle : mood)) { timeline in
+        let schedule = CatSchedule(mood: mood, seed: session.sessionID.stableHash, isStill: reduceMotion || !isAppVisible)
+        ZStack {
+            // Apart from what moves, so a step doesn't redraw all of the cat.
             Canvas { context, size in
-                Self.draw(
-                    in: context.moved(x: 0, y: 0, scale: size.width / 48), mood: mood, collar: collar,
-                    isLit: reduceMotion || CatSchedule.isLit(mood, at: timeline.date)
-                )
+                Self.drawBody(in: context.moved(x: 0, y: 0, scale: size.width / 48), mood: mood, collar: session.collar)
+            }
+            TimelineView(schedule) { timeline in
+                Canvas { context, size in
+                    Self.drawPose(schedule.pose(at: timeline.date), in: context.moved(x: 0, y: 0, scale: size.width / 48), mood: mood)
+                }
             }
         }
-        .frame(width: Size.sprite, height: Size.sprite)
+        .frame(width: side, height: side)
+        // A timeline goes on in a hidden window, so stop it there.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in
+            isAppVisible = NSApplication.shared.occlusionState.contains(.visible)
+        }
         // The picture is always dark, so its colors are too.
         .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
     }
 
-    static func draw(in context: GraphicsContext, mood: AgentMood, collar: Color, isLit: Bool) {
+    static func drawBody(in context: GraphicsContext, mood: AgentMood, collar: Color) {
         context.draw(AgentArt.cat)
         context.fill(AgentArt.collar, collar)
         context.fill(AgentArt.ears, mood.color)
+    }
+
+    static func drawPose(_ pose: CatPose, in context: GraphicsContext, mood: AgentMood) {
         switch mood {
         case .working:
             context.fill(AgentArt.workingLids, mood.color.opacity(0.6))
-            if isLit {
+            if pose.isLit {
                 context.fill(AgentArt.workingEyes, mood.color)
                 context.fill(AgentArt.workingShine, .white)
             }
         case .needsMe:
             context.fill(AgentArt.waitingEyes, mood.color)
             context.fill(AgentArt.waitingShine, .white)
-            if isLit { context.fill(AgentArt.waitingMark, mood.color) }
+            if pose.isLit { context.fill(AgentArt.waitingMark, mood.color) }
         case .finished:
             context.fill(AgentArt.finishedEyes, mood.color)
         case .idle:
             context.fill(AgentArt.idleEyes, mood.color)
         }
+        drawPaws(pose.paws, in: context, color: mood.color)
+    }
+
+    private static func drawPaws(_ paws: CatPose.Paws, in context: GraphicsContext, color: Color) {
+        switch paws {
+        case .resting:
+            context.draw(AgentArt.leftPaw)
+            context.draw(AgentArt.rightPaw)
+        case .onKeys, .leftLifted, .rightLifted:
+            context.draw(AgentArt.catKeyboard)
+            for (x, isLifted) in [(0, paws == .leftLifted), (AgentArt.typingReach, paws == .rightLifted)] {
+                context.moved(x: x, y: isLifted ? AgentArt.typingLift : 0).draw(AgentArt.typingPaw)
+            }
+        case .waveOut, .waveIn:
+            context.draw(AgentArt.rightPaw)
+            let reach = paws == .waveOut ? .zero : AgentArt.waveReach
+            let paw = context.moved(x: reach.x, y: reach.y)
+            paw.draw(AgentArt.wavingPaw)
+            paw.fill(AgentArt.wavingPads, color)
+            context.draw(paws == .waveOut ? AgentArt.outerArm : AgentArt.innerArm)
+        }
     }
 }
 
-/// Redraws only when a cat blinks, not on every frame.
+/// Redraws only when a cat moves, not on every frame.
 nonisolated struct CatSchedule: TimelineSchedule {
-    let mood: AgentMood
+    /// A mood's poses, and the seconds from the loop's start to each one's end.
+    private let loop: [(pose: CatPose, end: Double)]
+    /// Where in the loop a session's cat starts, so cats don't move in step.
+    private let offset: Double
 
-    /// How long it's lit, then not, in seconds.
-    private static func pattern(_ mood: AgentMood) -> (lit: Double, unlit: Double)? {
+    init(mood: AgentMood, seed: UInt64 = 0, isStill: Bool = false) {
+        var end = 0.0
+        let loop = Self.poses(mood).map { pose, seconds in
+            end += seconds
+            return (pose, end)
+        }
+        self.loop = isStill ? Array(loop.prefix(1)) : loop
+        offset = Double(seed % 100) / 100 * end
+    }
+
+    /// Each pose and how long it lasts. A still cat keeps the first one.
+    private static func poses(_ mood: AgentMood) -> [(CatPose, Double)] {
+        func type(_ pairs: Int) -> [(CatPose, Double)] {
+            (0 ..< pairs).flatMap { _ in [(CatPose(paws: .leftLifted), 0.15), (CatPose(paws: .rightLifted), 0.15)] }
+        }
         switch mood {
-        case .working: (4, 0.2)
-        case .needsMe: (0.8, 0.8)
-        case .finished, .idle: nil
+        case .working:
+            return [(CatPose(paws: .onKeys), 0.5)] + type(6)
+                + [(CatPose(paws: .onKeys, isLit: false), 0.2)] + type(4)
+        case .needsMe:
+            let wave = [(CatPose(paws: .waveOut), 0.25), (CatPose(paws: .waveIn), 0.25)]
+            return wave + wave + wave + [(CatPose(isLit: false), 1)]
+        case .finished, .idle:
+            return [(CatPose(), 1)]
         }
     }
 
-    static func isLit(_ mood: AgentMood, at date: Date) -> Bool {
-        guard let pattern = pattern(mood) else { return true }
+    func pose(at date: Date) -> CatPose {
         // Entries fall right on the changes, so look just after them.
-        return (date.timeIntervalSinceReferenceDate + 0.001).truncatingRemainder(dividingBy: pattern.lit + pattern.unlit) < pattern.lit
+        let time = (date.timeIntervalSinceReferenceDate + offset + 0.001).truncatingRemainder(dividingBy: loop.last!.end)
+        return (loop.first { time < $0.end } ?? loop.last!).pose
     }
 
     func entries(from start: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
-        guard mode == .normal, let pattern = Self.pattern(mood) else { return AnySequence([start]) }
-        let period = pattern.lit + pattern.unlit
-        let cycle = (start.timeIntervalSinceReferenceDate / period).rounded(.down)
+        guard mode == .normal, loop.count > 1 else { return AnySequence([start]) }
+        let loop = loop, period = loop.last!.end, offset = offset
+        let first = start.timeIntervalSinceReferenceDate
         return AnySequence {
-            var next: (index: Double, isLit: Bool) = (cycle, true)
+            var cycle = ((first + offset) / period).rounded(.down)
+            var index = 0
             var isFirst = true
             return AnyIterator {
                 if isFirst {
@@ -112,9 +185,10 @@ nonisolated struct CatSchedule: TimelineSchedule {
                     return start
                 }
                 while true {
-                    let time = next.index * period + (next.isLit ? pattern.lit : period)
-                    next = next.isLit ? (next.index, false) : (next.index + 1, true)
-                    if time > start.timeIntervalSinceReferenceDate { return Date(timeIntervalSinceReferenceDate: time) }
+                    let time = cycle * period + loop[index].end - offset
+                    index += 1
+                    if index == loop.count { (cycle, index) = (cycle + 1, 0) }
+                    if time > first { return Date(timeIntervalSinceReferenceDate: time) }
                 }
             }
         }

@@ -23,9 +23,18 @@ struct PixelPathTests {
 
     @Test func everyPictureStaysInItsFrame() {
         func bounds(_ layers: [PixelLayer]) -> CGRect { layers.reduce(.null) { $0.union($1.shape.path.boundingRect) } }
-        #expect(CGRect(x: 0, y: 0, width: 48, height: 48).contains(bounds(AgentArt.cat)))
+        let sprite = CGRect(x: 0, y: 0, width: 48, height: 48)
+        for layers in [AgentArt.cat, AgentArt.leftPaw, AgentArt.rightPaw, AgentArt.catKeyboard, AgentArt.outerArm, AgentArt.innerArm] {
+            #expect(sprite.contains(bounds(layers)))
+        }
+        for x in [0, AgentArt.typingReach] {
+            for y in [0, AgentArt.typingLift] { #expect(sprite.contains(bounds(AgentArt.typingPaw).offsetBy(dx: x, dy: y))) }
+        }
+        for reach in [CGPoint.zero, AgentArt.waveReach] {
+            #expect(sprite.contains(bounds(AgentArt.wavingPaw).offsetBy(dx: reach.x, dy: reach.y)))
+        }
         #expect(bounds(AgentArt.room) == CGRect(x: 0, y: 0, width: 240, height: 120))
-        for layers in [AgentArt.chair, AgentArt.monitor, AgentArt.desk] {
+        for layers in [AgentArt.chair, AgentArt.monitor, AgentArt.desk, AgentArt.deskKeyboard] {
             #expect(CGRect(x: 0, y: 0, width: 72, height: 120).contains(bounds(layers)))
         }
     }
@@ -34,18 +43,48 @@ struct PixelPathTests {
 struct CatScheduleTests {
     private let start = Date(timeIntervalSinceReferenceDate: 1000.3)
 
-    @Test(arguments: [AgentMood.working, .needsMe]) func everyEntryChangesTheEyes(mood: AgentMood) {
-        let entries = Array(CatSchedule(mood: mood).entries(from: start, mode: .normal).prefix(20))
+    private func poses(_ schedule: CatSchedule, _ count: Int = 40) -> [CatPose] {
+        schedule.entries(from: start, mode: .normal).prefix(count).map { schedule.pose(at: $0) }
+    }
+
+    @Test(arguments: [AgentMood.working, .needsMe], [0, 37, 99] as [UInt64]) func everyEntryChangesThePose(mood: AgentMood, seed: UInt64) {
+        let schedule = CatSchedule(mood: mood, seed: seed)
+        let entries = Array(schedule.entries(from: start, mode: .normal).prefix(40))
         #expect(entries.first == start)
         #expect(zip(entries, entries.dropFirst()).allSatisfy { $0 < $1 })
-        let lit = entries.map { CatSchedule.isLit(mood, at: $0) }
-        #expect(zip(lit, lit.dropFirst()).allSatisfy { $0 != $1 })
+        let poses = poses(schedule)
+        #expect(zip(poses, poses.dropFirst()).allSatisfy { $0 != $1 })
+    }
+
+    @Test func workingCatsTypeAndWaitingCatsWave() {
+        let working = poses(CatSchedule(mood: .working))
+        #expect(working.contains { $0.paws == .leftLifted } && working.contains { $0.paws == .rightLifted })
+        #expect(working.contains { !$0.isLit })
+        let waiting = poses(CatSchedule(mood: .needsMe))
+        #expect(waiting.contains { $0.paws == .waveOut } && waiting.contains { $0.paws == .waveIn })
+        #expect(waiting.contains { $0.paws == .resting })
+    }
+
+    @Test func catsDoNotMoveInStep() {
+        let times = (0 ..< 40).map { start.addingTimeInterval(Double($0) * 0.1) }
+        let (one, other) = (CatSchedule(mood: .working, seed: 1), CatSchedule(mood: .working, seed: 50))
+        #expect(times.map { one.pose(at: $0) } != times.map { other.pose(at: $0) })
     }
 
     @Test func stillCatsNeverRedraw() {
         #expect(Array(CatSchedule(mood: .idle).entries(from: start, mode: .normal)) == [start])
         #expect(Array(CatSchedule(mood: .finished).entries(from: start, mode: .normal)) == [start])
         #expect(Array(CatSchedule(mood: .working).entries(from: start, mode: .lowFrequency)) == [start])
+    }
+
+    @Test func reducedMotionKeepsThePoseButNotTheMovement() {
+        for (mood, paws) in [(AgentMood.working, CatPose.Paws.onKeys), (.needsMe, .waveOut)] {
+            let schedule = CatSchedule(mood: mood, seed: 42, isStill: true)
+            #expect(Array(schedule.entries(from: start, mode: .normal)) == [start])
+            for second in 0 ..< 10 {
+                #expect(schedule.pose(at: start.addingTimeInterval(Double(second) * 0.7)) == CatPose(paws: paws))
+            }
+        }
     }
 }
 

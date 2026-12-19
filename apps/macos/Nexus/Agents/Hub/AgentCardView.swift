@@ -45,7 +45,7 @@ struct AgentCardView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.sm) {
-                AgentCat(mood: card.mood, collar: session.collar)
+                AgentCat(mood: card.mood, session: session)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.displayName)
                         .textStyle(.body, weight: .semibold)

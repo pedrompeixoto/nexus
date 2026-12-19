@@ -103,13 +103,14 @@ private struct Desk: View {
     let top: CGFloat
     let labels: CGFloat
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        TimelineView(CatSchedule(mood: reduceMotion ? .idle : card.mood)) { timeline in
-            Canvas { context, _ in
-                draw(in: context, isLit: reduceMotion || CatSchedule.isLit(card.mood, at: timeline.date))
-            }
+        Canvas { context, _ in
+            draw(in: context)
+        }
+        .overlay(alignment: .topLeading) {
+            // A view of its own, so the desk isn't redrawn when the cat moves.
+            AgentCat(mood: card.mood, session: card.session, side: 48 * 0.525 * scale)
+                .offset(x: 7 * scale, y: (61 - top) * scale)
         }
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
@@ -125,15 +126,15 @@ private struct Desk: View {
         .help(card.session.displayName)
     }
 
-    private func draw(in canvas: GraphicsContext, isLit: Bool) {
+    private func draw(in canvas: GraphicsContext) {
         let context = canvas.moved(x: 0, y: -top * scale, scale: scale)
         let color = card.mood.color
         context.draw(AgentArt.chair)
-        AgentCat.draw(in: context.moved(x: 7, y: 61, scale: 0.525), mood: card.mood, collar: card.session.collar, isLit: isLit)
         context.draw(AgentArt.monitor)
         context.fill(CGRect(x: 65.5, y: 83.5, width: 1, height: 0.5), color)
         drawScreen(in: context)
         context.draw(AgentArt.desk)
+        if card.mood != .working { context.draw(AgentArt.deskKeyboard) }
         context.fill(CGRect(x: 27, y: 94, width: 16, height: 1.5), color)
     }
 
