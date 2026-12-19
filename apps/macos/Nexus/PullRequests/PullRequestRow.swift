@@ -146,8 +146,8 @@ struct PullRequestRow: View {
             Self.reviewBadge(status, iconOnly: iconOnly)
             Self.checksBadge(status, iconOnly: iconOnly)
             if let review {
-                Badge(review, iconOnly: iconOnly)
-                    .help(review.problem?.title ?? "")
+                let badge = Badge(review, iconOnly: iconOnly)
+                badge.help(badge.spokenLabel)
             }
         }
     }
