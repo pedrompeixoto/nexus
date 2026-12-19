@@ -12,10 +12,11 @@ final class PullRequestsModel {
         /// Why the page after the loaded rows failed.
         fileprivate(set) var pageError: GitHubError?
 
-        /// The loaded rows that match the filters.
+        /// The rows that match the search and the filters.
         fileprivate(set) var rows: [PullRequest] = []
-        /// Loaded rows whose status the filters need and that has none yet.
+        /// Rows whose status the filters need and that has none yet.
         fileprivate(set) var uncheckedCount = 0
+        /// By the search, the filters or both.
         fileprivate(set) var isFiltered = false
 
         var needsPage: Bool { list?.hasMore ?? true }
@@ -42,9 +43,28 @@ final class PullRequestsModel {
     private(set) var statusError: GitHubError?
     var selection: PullRequest.ID?
     private(set) var filters: PullRequestFilters
+    private(set) var query = PullRequestQuery()
+    /// What GitHub found for the searches since the last refresh, for pages
+    /// that haven't loaded.
+    private var found: [PullRequestSection: Found] = [:]
+    /// The last search of each section. The view reads the rows many times
+    /// for each change, and the search looks at all of them.
+    @ObservationIgnored private var searched: [PullRequestSection: Searched] = [:]
     /// Where the list was when its view went away, so going back shows the
     /// same rows. Only the view reads it, when it comes back.
     @ObservationIgnored var place: ScrollPlace.Mark?
+
+    private struct Found {
+        let generation: Int
+        let rows: [PullRequest]
+    }
+
+    private struct Searched {
+        let loaded: [PullRequest]
+        let found: [PullRequest]
+        let query: PullRequestQuery
+        let matches: [PullRequest]
+    }
 
     private let loader: any PullRequestLoading
     private let cache: (any PullRequestStoring)?
@@ -73,12 +93,13 @@ final class PullRequestsModel {
     subscript(section: PullRequestSection) -> SectionState {
         var state = states[section] ?? SectionState()
         let loaded = state.list?.rows ?? []
-        state.isFiltered = filters.isActive
-        guard state.isFiltered else {
-            state.rows = loaded
+        state.isFiltered = filters.isActive || query.isActive
+        let candidates = query.isActive ? matches(in: section, loaded: loaded, hasMore: state.needsPage) : loaded
+        guard filters.isActive else {
+            state.rows = candidates
             return state
         }
-        for pullRequest in loaded {
+        for pullRequest in candidates {
             switch filters.matches(pullRequest, statuses[pullRequest.id]) {
             case true?: state.rows.append(pullRequest)
             case false?: break
@@ -88,10 +109,19 @@ final class PullRequestsModel {
         return state
     }
 
-    /// Every loaded row, whatever the filters.
+    private func matches(in section: PullRequestSection, loaded: [PullRequest], hasMore: Bool) -> [PullRequest] {
+        let found = hasMore ? found[section]?.rows ?? [] : []
+        if let last = searched[section], last.query == query, last.loaded == loaded, last.found == found { return last.matches }
+        let rows = found.isEmpty ? loaded : PullRequestList.sortedByUpdate(PullRequestList.uniqued(loaded + found))
+        let matches = rows.filter(query.matches)
+        searched[section] = Searched(loaded: loaded, found: found, query: query, matches: matches)
+        return matches
+    }
+
+    /// Every loaded row, whatever the search and the filters.
     var loadedRows: [PullRequest] { PullRequestSection.allCases.flatMap { states[$0]?.list?.rows ?? [] } }
 
-    /// The loaded rows that match the filters.
+    /// The rows that match the search and the filters.
     var rows: [PullRequest] { PullRequestSection.allCases.flatMap { self[$0].rows } }
 
     var hasLoaded: Bool { PullRequestSection.allCases.contains { self[$0].list != nil } }
@@ -101,11 +131,11 @@ final class PullRequestsModel {
         PullRequestSection.allCases.allSatisfy { self[$0].list?.rows.isEmpty == true && !self[$0].needsPage }
     }
 
-    /// Everything loaded, and the filters leave none of it.
+    /// Everything loaded, and the search and the filters leave none of it.
     var hasNoMatches: Bool {
-        filters.isActive && !isEmpty && PullRequestSection.allCases.allSatisfy {
+        !isEmpty && PullRequestSection.allCases.allSatisfy {
             let state = self[$0]
-            return state.rows.isEmpty && state.uncheckedCount == 0 && !state.needsPage
+            return state.isFiltered && state.rows.isEmpty && state.uncheckedCount == 0 && !state.needsPage
         }
     }
 
@@ -116,6 +146,38 @@ final class PullRequestsModel {
     private func setFilters(_ change: (inout PullRequestFilters) -> Void) {
         keepingSelection { change(&filters) }
         if let store { filters.save(to: store) }
+    }
+
+    /// Selects the first match, so ↵ opens it.
+    func search(for text: String) {
+        // A text field also sets its text when it loses focus.
+        guard text != query.text else { return }
+        query = PullRequestQuery(text)
+        if query.isActive || selectedPullRequest == nil { selectFirst() }
+    }
+
+    /// Asks GitHub for matches on pages that haven't loaded, so they don't
+    /// wait for the pages before them. It only finds whole words, so the pages
+    /// still load. They also find these, and say so when they can't load, so
+    /// this doesn't.
+    func findMatches() async {
+        guard let text = query.gitHubText, let account else { return }
+        let generation = generation
+        guard await loader.login() == account, let token = try? await loader.token() else { return }
+        await withTaskGroup { group in
+            for section in PullRequestSection.allCases where self[section].needsPage {
+                group.addTask { await self.findMatches(text, in: section, token: token, generation: generation) }
+            }
+        }
+    }
+
+    private func findMatches(_ text: String, in section: PullRequestSection, token: String, generation: Int) async {
+        guard let matches = try? await loader.matches(text, in: section, token: token) else { return }
+        guard generation == self.generation, text == query.gitHubText else { return }
+        let before = found[section].flatMap { $0.generation == generation ? $0.rows : nil } ?? []
+        keepingSelection { found[section] = Found(generation: generation, rows: PullRequestList.uniqued(matches + before)) }
+        let loaded = Set(states[section]?.list?.rows.map(\.id) ?? [])
+        await loadStatuses(of: matches.filter { !loaded.contains($0.id) && query.matches($0) }, token: token, generation: generation)
     }
 
     var partialErrors: [String] {
@@ -177,10 +239,12 @@ final class PullRequestsModel {
             if failures.isEmpty {
                 lastUpdated = now()
                 isShowingSaved = false
-                let shown = Set(loadedRows.map(\.id))
+                if !query.isActive { found = [:] }
+                let shown = Set((loadedRows + found.values.flatMap(\.rows)).map(\.id))
                 statuses = statuses.filter { shown.contains($0.key) }
                 save()
             }
+            await findMatches()
         } catch {
             // Nil when the view went away mid-load; keep what we had.
             if let failure = Self.gitHubError(error) { self.error = failure }
@@ -300,6 +364,8 @@ final class PullRequestsModel {
         account = login
         for section in PullRequestSection.allCases { states[section] = SectionState(isRefreshing: true) }
         statuses = [:]
+        found = [:]
+        searched = [:]
         selection = nil
         lastUpdated = nil
         isShowingSaved = false

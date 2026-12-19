@@ -91,6 +91,15 @@ final class ScrollPlace {
         return nil
     }
 
+    /// Forgets the row to keep in place. Returns where to scroll to, like `rowsMoved`.
+    func goToTop() -> CGFloat? {
+        anchor = nil
+        returning = nil
+        guard offset != 0 else { return nil }
+        offset = 0
+        return 0
+    }
+
     /// Call with where a section's rows are. Returns where to scroll to, to
     /// keep the anchor in place, or to go back to where the list was.
     func rowsMoved(of section: PullRequestSection, rows: [PullRequest], to frame: CGRect) -> CGFloat? {

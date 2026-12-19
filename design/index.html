@@ -479,7 +479,7 @@ const SECTIONS = [
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
     ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
-  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['filters', 'Filters'], ['settings', 'Settings']]],
+  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['search-field', 'Search'], ['filters', 'Filters'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
@@ -687,6 +687,13 @@ function render() {
         <div class="row has-icon">${page}</div></div>`).join('')}
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last row loads the next page when it comes into view, or says why it couldn't.</p></section>
+
+  <section id="search-field">${sectionHead('search-field', 'Search')}
+    <div class="card flex">
+      <label class="field search" style="width: var(--size-row-title)">${icon('search')}<input placeholder="Search pull requests" aria-label="Search pull requests">${kbd('/')}</label>
+      <button class="btn secondary">Filter <span class="kbd">f</span></button>
+    </div>
+    <p class="caption secondary-text" style="margin-top: var(--space-sm)">The list filters as you type. esc leaves the field, and a second esc clears the search.</p></section>
 
   <section id="filters">${sectionHead('filters', 'Filters')}
     <div class="card flex">

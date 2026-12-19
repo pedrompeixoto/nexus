@@ -5,6 +5,8 @@ nonisolated protocol PullRequestLoading: Sendable {
     func login() async -> String?
     func token() async throws -> String
     func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage
+    /// The newest open ones of the section that match `text`, in GitHub's search syntax.
+    func matches(_ text: String, in section: PullRequestSection, token: String) async throws -> [PullRequest]
     /// GitHub leaves out the pull requests it can't find.
     func statuses(of ids: [PullRequest.ID], token: String) async throws -> [PullRequest.ID: PullRequestStatus]
 }
@@ -23,13 +25,14 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     /// The sections can't overlap: one has only your own PRs, the other none.
     /// `involves:` leaves out review requests, so Involved asks for both in one
     /// search. That gives one order and one count to page through.
-    static func query(for section: PullRequestSection, updatedBy: Date? = nil) -> String {
+    static func query(for section: PullRequestSection, matching text: String? = nil, updatedBy: Date? = nil) -> String {
         let filter = switch section {
         case .mine: "author:@me"
         case .involved: "-author:@me (involves:@me OR review-requested:@me)"
         }
         let start = updatedBy.map { " updated:<=\($0.formatted(.iso8601))" } ?? ""
-        return "is:pr is:open \(filter)\(start) sort:updated-desc"
+        let text = text.map { " \($0)" } ?? ""
+        return "is:pr is:open \(filter)\(text)\(start) sort:updated-desc"
     }
 
     func login() async -> String? {
@@ -41,26 +44,32 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     }
 
     func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage {
+        let query = Self.query(for: section, updatedBy: start.updatedBy)
+        let (result, size) = try await search(query, from: start, token: token)
+        let pullRequests = result.data.pullRequests
+        return PullRequestPage(
+            start: start,
+            pullRequests: pullRequests,
+            matchCount: result.data.search.issueCount,
+            next: Self.next(after: pullRequests, result.data.search.pageInfo, start: start, size: size),
+            partialErrors: result.partialErrors
+        )
+    }
+
+    func matches(_ text: String, in section: PullRequestSection, token: String) async throws -> [PullRequest] {
+        let query = Self.query(for: section, matching: text)
+        return try await search(query, from: PullRequestPageStart(), token: token).result.data.pullRequests
+    }
+
+    /// Also returns how many it asked for in the end.
+    private func search(
+        _ query: String, from start: PullRequestPageStart, token: String
+    ) async throws -> (result: GraphQLResult<SearchResponse>, size: Int) {
         var size = start.size
         while true {
             do {
-                let result: GraphQLResult<SearchResponse> = try await client.graphQL(
-                    Self.graphQL,
-                    variables: SearchVariables(
-                        query: Self.query(for: section, updatedBy: start.updatedBy),
-                        first: size,
-                        after: start.cursor
-                    ),
-                    token: token
-                )
-                let pullRequests = result.data.pullRequests
-                return PullRequestPage(
-                    start: start,
-                    pullRequests: pullRequests,
-                    matchCount: result.data.search.issueCount,
-                    next: Self.next(after: pullRequests, result.data.search.pageInfo, start: start, size: size),
-                    partialErrors: result.partialErrors
-                )
+                let variables = SearchVariables(query: query, first: size, after: start.cursor)
+                return (try await client.graphQL(Self.graphQL, variables: variables, token: token), size)
             } catch GitHubError.unavailable where size > Self.minPageSize {
                 // Ask for the same page again, with fewer PRs.
                 size = max(size / 2, Self.minPageSize)

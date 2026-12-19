@@ -210,6 +210,13 @@ with the badges. With a filter on, pages keep loading while the end of a
 section is in view, so filters cover every pull request. Nexus keeps them
 between launches.
 
+/ opens the search, which compares each word with the title, repo, number and
+author. Loaded rows filter as you type. 300 ms after the last key, Nexus also
+asks GitHub for matches in each section that has more pages, so old pull
+requests don't wait for the pages before them. GitHub only finds whole words in
+titles and whole numbers, so with a search on, pages keep loading as they do
+with a filter.
+
 Nexus loads the list at launch. It saves the first page of each section, with
 statuses, in `~/Library/Application Support/Nexus/PullRequests/`, one file per
 GitHub account and never with the token. At the next launch that list shows at
