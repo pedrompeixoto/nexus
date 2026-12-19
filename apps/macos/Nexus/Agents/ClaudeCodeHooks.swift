@@ -27,6 +27,8 @@ nonisolated struct ClaudeCodeHooks: Sendable {
 
     let settingsURL: URL
     let helperURL: URL
+    /// Nil leaves telemetry out.
+    var telemetry: ClaudeCodeTelemetry?
 
     static var defaultSettingsURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
@@ -61,7 +63,7 @@ nonisolated struct ClaudeCodeHooks: Sendable {
 
     func connection(of settings: JSONValue) -> HookConnection {
         let missing = missingEvents(in: settings)
-        if missing.isEmpty { return .connected }
+        if missing.isEmpty { return isTelemetryMissing(in: settings) ? .partlyConnected : .connected }
         return missing.count == ClaudeCodeAdapter.hookEvents.count ? .notConnected : .partlyConnected
     }
 
@@ -73,9 +75,20 @@ nonisolated struct ClaudeCodeHooks: Sendable {
         }
     }
 
+    func isTelemetryMissing(in settings: JSONValue) -> Bool {
+        telemetry.map { $0.conflict(in: settings) == nil && !$0.isSet(in: settings) } ?? false
+    }
+
+    /// A telemetry setting of the user's own that keeps Nexus from adding its.
+    func telemetryConflict() throws(HookSettingsError) -> String? {
+        guard let telemetry else { return nil }
+        return telemetry.conflict(in: try read().value)
+    }
+
     func connect() throws(HookSettingsError) {
         let current = try read()
-        let merged = try adding(to: current.value)
+        var merged = try adding(to: current.value)
+        if let telemetry { merged = try telemetry.adding(to: merged) }
         guard merged != current.value else { return }
         try write(merged, replacing: current)
     }
@@ -83,7 +96,12 @@ nonisolated struct ClaudeCodeHooks: Sendable {
     @discardableResult
     func disconnect() throws(HookSettingsError) -> Bool {
         let current = try read()
-        let (remaining, removed) = removing(from: current.value)
+        var (remaining, removed) = removing(from: current.value)
+        if let telemetry {
+            let (withoutTelemetry, removedTelemetry) = telemetry.removing(from: remaining)
+            remaining = withoutTelemetry
+            removed = removed || removedTelemetry
+        }
         guard removed else { return false }
         try write(remaining, replacing: current)
         return true
