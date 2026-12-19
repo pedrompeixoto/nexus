@@ -543,6 +543,20 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderDraftReplies() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, findings) in [("drafts", DraftReplyFixtures.drafts), ("handled", DraftReplyFixtures.handled), ("empty", [])] {
+                let reviews = DraftReplyFixtures.reviews(findings)
+                let github = FakeReviewComments(changes: DraftReplyFixtures.changes(head: name == "handled" ? "new" : "abc"))
+                let view = DraftRepliesView(reviews: reviews, id: "p", github: github, close: {}).background(Color.background)
+                let png = try await render(view, appearance: appearance, size: CGSize(width: 780, height: Self.windowSize.height))
+                try png.write(to: folder.appendingPathComponent("draft-replies-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     @Test func renderBabysitters() async throws {
         let folder = try #require(RenderOutput.directory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -94,6 +94,49 @@ struct ReviewsModelTests {
         #expect(AgentsModel.sessionKey(fromAlertURL: alert.url) == nil)
     }
 
+    @Test func writesAReplyForEachFinding() async throws {
+        try installClaude()
+        let first = model()
+        first.start(pr)
+        await first.settle()
+        let finding = try #require(first["pr"]?.findings?.first)
+        #expect(first["pr"]?.findings?.count == 1)
+        #expect(finding.location == "b.txt:1")
+        #expect(finding.severity == .important)
+        #expect(finding.reply == "Say three.")
+        #expect(finding.status == .draft)
+        // An edit is kept between launches.
+        let run = try #require(first["pr"]?.runID)
+        first.update(finding.id, of: "pr", run: run) { $0.reply = "Say four." }
+        #expect(model()["pr"]?.findings?.first?.reply == "Say four.")
+        // One for a review that's gone changes nothing.
+        first.update(finding.id, of: "pr", run: UUID()) { $0.reply = "Say five." }
+        #expect(first["pr"]?.findings?.first?.reply == "Say four.")
+    }
+
+    @Test(arguments: ["exit 1", "echo nothing to see"])
+    func withoutDraftsTheReviewIsStillReady(drafting: String) async throws {
+        try installClaude(drafting: drafting)
+        let model = model()
+        model.start(pr)
+        await model.settle()
+        #expect(model["pr"]?.status == .ready)
+        #expect(model["pr"]?.findings?.map(\.reply) == ["Findings"])
+        #expect(recorder.alerts.count == 1)
+    }
+
+    @Test func aPostCutOffByQuittingCanBePostedAgainWithAWarning() async throws {
+        try installClaude()
+        let first = model()
+        first.start(pr)
+        await first.settle()
+        let review = try #require(first["pr"])
+        first.update(try #require(review.findings?.first?.id), of: "pr", run: review.runID) { $0.status = .posting }
+        let finding = try #require(model()["pr"]?.findings?.first)
+        #expect(finding.status == .draft)
+        #expect(finding.postError != nil)
+    }
+
     @Test func anAlertFindsItsPullRequestWhateverItsID() {
         let id = "PR_kw+/D=&x y"
         #expect(ReviewAlerts.pullRequest(fromAlertURL: ReviewAlerts.url(for: id)) == id)
@@ -333,10 +376,14 @@ struct ReviewsModelTests {
     }
 
     /// Writes down how it was run next to its worktree, then runs `then`.
-    private func installClaude(then: String = "echo Findings") throws {
+    private func installClaude(
+        then: String = "echo Findings",
+        drafting: String = #"echo '{"structured_output":{"findings":[{"file":"b.txt","line":1,"severity":"important","problem":"Two","reply":"Say three."}]}}'"#
+    ) throws {
         let claude = root.appendingPathComponent("bin/claude")
         try write("""
             #!/bin/sh
+            case " $* " in *" --fork-session "*) cat > /dev/null; \(drafting); exit;; esac
             out="$(dirname "$PWD")"
             pwd > "$out/pwd"
             git rev-parse HEAD > "$out/head"

@@ -132,6 +132,8 @@ td { padding: var(--space-sm) var(--space-md); border-top: var(--size-border) so
 .field input.mono { font: var(--text-code); }
 .field input::placeholder { color: var(--color-text-secondary); }
 .field:focus-within { border-color: var(--color-accent); outline: var(--size-focus-ring) solid var(--color-accent); outline-offset: var(--size-focus-gap); }
+.field.multi-line { height: auto; padding: var(--space-sm) var(--space-md); }
+.field textarea { flex: 1; min-width: 0; border: none; background: none; outline: none; resize: none; color: inherit; font: var(--text-body); }
 .field.error { border-color: var(--color-error); }
 .field.disabled { opacity: var(--opacity-disabled); }
 .helper.error-text { color: var(--color-error); }
@@ -621,6 +623,9 @@ function render() {
         <span class="caption helper" id="issue-help">Like PER-99.</span></div>
       <div class="field-wrap"><label class="caption secondary-text" for="team">Team</label>
         <span class="field disabled"><input id="team" value="Personal" disabled></span></div>
+      <div class="field-wrap"><label class="caption secondary-text" for="reply">Draft reply</label>
+        <span class="field multi-line"><textarea id="reply" rows="3">This drops the last page when the total is a multiple of 25.</textarea></span>
+        <span class="caption secondary-text">Comments on line 43</span></div>
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-md)">Issue ID validates as you type. ${kbd('esc')} leaves a field, so j and k work again.</p>
     </div></section>

@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         navigation.selection = .pullRequests
         // It may have left the list, such as when it's merged.
         if pullRequests.rows.contains(where: { $0.id == id }) { pullRequests.selection = id }
+        navigation.draftReplies = reviews[id]?.status == .ready ? id : nil
         showWindow()
     }
 
