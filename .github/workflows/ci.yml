@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
+  actions: read
 
 # A newer push to a PR replaces the run in progress. Every commit on main gets its own.
 concurrency:
@@ -14,8 +16,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Check what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.needs.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Skip the macOS jobs if nothing is left to test
+        id: needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SUBJECT: ${{ github.event.pull_request.number || github.sha }}
+        run: .github/scripts/needs_ci.sh "$EVENT" "$SUBJECT" >> "$GITHUB_OUTPUT"
+
+  # These also run if the job above fails, because only its "false" skips them.
   test:
     name: Test
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -27,8 +50,18 @@ jobs:
       - name: Check the generated tokens
         run: python3 apps/macos/scripts/generate_tokens.py --check
       - name: Test the macOS app
-        working-directory: apps/macos
-        run: xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
-      # Releases use the Release configuration, so find what breaks it before then.
+        run: apps/macos/scripts/test_app.sh
+
+  # Releases use the Release configuration, so find what breaks it before then.
+  package:
+    name: Package
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Package the macOS app
         run: apps/macos/scripts/package_app.sh 0.0.0 "$GITHUB_RUN_NUMBER"
