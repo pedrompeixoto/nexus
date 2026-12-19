@@ -34,8 +34,18 @@ final class AgentsScreen {
     var search = ""
     var hiddenGroups: Set<TelemetryGroup> = []
     var inspected: TelemetryEvent?
+    /// Whether Insights breaks MCP down by server and tool.
+    var showsMCP = false
+
+    static let mcpShortcut = "m"
 
     init(page: AgentsPage = .room) { self.page = page }
+
+    /// From another page, it always ends up showing them.
+    func toggleMCP() {
+        showsMCP = page != .insights || !showsMCP
+        page = .insights
+    }
 }
 
 /// The events of one session or subagent, or of all of them.

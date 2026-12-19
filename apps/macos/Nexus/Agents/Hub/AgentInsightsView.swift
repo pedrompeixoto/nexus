@@ -2,22 +2,25 @@ import SwiftUI
 
 struct AgentInsightsView: View {
     let insights: AgentInsights
+    @Binding var showsMCP: Bool
     let inspect: (TelemetryEvent) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
                 figures
-                BarList(title: "Tools", lines: insights.tools) { line in
-                    let count = "\(Int(line.value))" + (line.failed > 0 ? ", \(Int(line.failed)) failed" : "")
-                    return "\(count) · \(AgentFormat.duration(line.duration / max(1, line.value))) each"
-                }
+                BarList(title: "Tools", lines: insights.tools, fold: BarFold(isOpen: $showsMCP, shortcut: AgentsScreen.mcpShortcut), value: Self.calls)
                 BarList(title: "Tokens by model", lines: insights.models) { "\(AgentFormat.tokens(Int($0.value))) · \(AgentFormat.cost($0.cost))" }
                 BarList(title: "Cost by agent", lines: insights.agents) { AgentFormat.cost($0.value) }
                 slowest
             }
             .padding(Spacing.lg)
         }
+    }
+
+    private static func calls(_ line: AgentInsights.Line) -> String {
+        let count = "\(Int(line.value))" + (line.failed > 0 ? ", \(Int(line.failed)) failed" : "")
+        return "\(count) · \(AgentFormat.duration(line.duration / max(1, line.value))) each"
     }
 
     private var figures: some View {
@@ -92,9 +95,16 @@ private struct Figure: View {
     }
 }
 
+/// Opens and closes the lines that have parts.
+struct BarFold {
+    @Binding var isOpen: Bool
+    let shortcut: String
+}
+
 struct BarList: View {
     let title: String
     let lines: [AgentInsights.Line]
+    var fold: BarFold?
     let value: (AgentInsights.Line) -> String
 
     var body: some View {
@@ -106,34 +116,63 @@ struct BarList: View {
                     .foregroundStyle(Color.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(lines) { line in
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: Spacing.sm) {
-                            Text(verbatim: line.label)
-                                .foregroundStyle(Color.textPrimary)
-                                .truncationMode(.middle)
-                            Spacer(minLength: Spacing.sm)
-                            Text(verbatim: value(line))
-                                .foregroundStyle(Color.textSecondary)
-                                .fixedSize()
-                        }
-                        .textStyle(.code)
-                        .lineLimit(1)
-                        GeometryReader { geometry in
-                            HStack(spacing: 0) {
-                                Color.accent.frame(width: geometry.size.width * (line.value - line.failed) / longest)
-                                Color.error.frame(width: geometry.size.width * line.failed / longest)
-                                Spacer(minLength: 0)
+                    if let fold, !line.parts.isEmpty {
+                        Button { fold.isOpen.toggle() } label: { row(line, longest: longest, fold: fold).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityValue(fold.isOpen ? "Open" : "Closed")
+                            .help("\(fold.isOpen ? "Hide" : "Show") each server and its tools (\(fold.shortcut))")
+                        if fold.isOpen {
+                            ForEach(line.parts) { part in
+                                row(part, longest: longest, level: 1)
+                                ForEach(part.parts) { row($0, longest: longest, level: 2) }
                             }
                         }
-                        .frame(height: Size.bar)
-                        .background(Color.border)
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
-                        .accessibilityHidden(true)
+                    } else {
+                        row(line, longest: longest)
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
+    }
+
+    /// Only the label is indented, so a part's bar compares with every other.
+    private func row(_ line: AgentInsights.Line, longest: Double, level: Int = 0, fold: BarFold? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.sm) {
+                Text(verbatim: line.label)
+                    .foregroundStyle(level == 2 ? Color.textSecondary : Color.textPrimary)
+                    .truncationMode(.middle)
+                if let fold {
+                    Image(systemName: "chevron.right")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: Size.iconSm, height: Size.iconSm)
+                        .rotationEffect(.degrees(fold.isOpen ? 90 : 0))
+                        .foregroundStyle(Color.textSecondary)
+                        .accessibilityHidden(true)
+                    ShortcutHint(fold.shortcut)
+                }
+                Spacer(minLength: Spacing.sm)
+                Text(verbatim: value(line))
+                    .foregroundStyle(Color.textSecondary)
+                    .fixedSize()
+            }
+            .textStyle(.code)
+            .lineLimit(1)
+            .padding(.leading, Spacing.lg * CGFloat(level))
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    Color.accent.frame(width: geometry.size.width * (line.value - line.failed) / longest)
+                    Color.error.frame(width: geometry.size.width * line.failed / longest)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(height: Size.bar)
+            .background(Color.border)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -70,7 +70,35 @@ nonisolated struct TelemetryEvent: Identifiable, Equatable, Sendable {
 
     var promptID: String? { text("prompt.id") }
     var model: String? { text("model") }
-    var tool: String? { text("tool_name") }
+    /// An MCP tool has its server's name too, such as `linear › get_issue`.
+    var tool: String? { mcpTool.map { "\($0.server) › \($0.name)" } ?? text("tool_name") }
+
+    /// Claude Code calls every tool of a server that the user added `mcp_tool`.
+    var isMCPTool: Bool {
+        guard let name = text("tool_name") else { return false }
+        return name == "mcp_tool" || name.hasPrefix("mcp__")
+    }
+
+    /// Nil when Claude Code leaves the names out, as it does by default.
+    var mcpTool: (server: String, name: String)? {
+        guard isMCPTool else { return nil }
+        if let json = text("tool_parameters"),
+           let names = try? JSONDecoder().decode(MCPNames.self, from: Data(json.utf8)) {
+            return (names.server, names.tool)
+        }
+        let parts = text("tool_name")?.components(separatedBy: "__") ?? []
+        return parts.count >= 3 ? (parts[1], parts[2...].joined(separator: "__")) : nil
+    }
+
+    private struct MCPNames: Decodable {
+        var server: String
+        var tool: String
+
+        enum CodingKeys: String, CodingKey {
+            case server = "mcp_server_name", tool = "mcp_tool_name"
+        }
+    }
+
     var duration: TimeInterval? { number("duration_ms").map { $0 / 1000 } }
     var cost: Double { max(0, number("cost_usd") ?? 0) }
     var failed: Bool { kind == .modelError || (kind == .toolResult && attributes["success"]?.bool == false) }

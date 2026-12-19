@@ -571,6 +571,10 @@ with the keys 1 to 4.
 - Cards that need the user come first, as [list rows](#list-row) do.
 - ↵ opens the selected session's transcript, / searches the events, and esc
   clears the selection.
+- Insights adds up all MCP calls in one line of its tools. The line has a
+  disclosure chevron and opens in place, with m, to a line for each server and
+  under it one for each of its tools. Only the labels are indented, so every bar
+  in the list has the same scale.
 - The Room and the cats are pictures, like the [app icon](#app-icon). Their
   scenery has fixed colors that look the same in both modes and aren't tokens.
   What carries meaning does use tokens, in their dark values: a cat's eyes and

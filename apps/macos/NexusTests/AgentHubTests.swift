@@ -182,6 +182,54 @@ struct AgentCardTests {
         #expect(insights.slowest.first?.tool == "Bash")
         #expect(insights.stats.toolCalls == 3)
     }
+
+    @Test func countsMCPToolsTogetherAndByServer() {
+        func tool(_ name: String, _ parameters: String? = nil, success: String = "true") -> TelemetryEvent {
+            var attributes: [String: TelemetryValue] = ["tool_name": .text(name), "success": .text(success)]
+            attributes["tool_parameters"] = parameters.map { .text($0) }
+            return TelemetryFixtures.event("tool_result", attributes)
+        }
+        let issues = #"{"mcp_server_name":"linear","mcp_tool_name":"list_issues"}"#
+        let insights = AgentInsights([
+            tool("Bash", #"{"bash_command":"ls"}"#), tool("mcp_tool", issues), tool("mcp_tool", issues, success: "false"),
+            tool("mcp_tool", #"{"mcp_server_name":"github","mcp_tool_name":"list_issues"}"#),
+            tool("mcp__docs__read__page"), tool("mcp_tool"), tool("mcp_tool", "not JSON"),
+        ]) { _ in nil }
+        #expect(insights.tools.map(\.label) == ["MCP", "Bash"])
+        #expect(insights.tools.map(\.value) == [6, 1])
+        let servers = insights.tools[0].parts
+        #expect(insights.tools[1].parts.isEmpty)
+        #expect(servers.map(\.label) == ["Unknown", "linear", "docs", "github"])
+        #expect(servers.map(\.value) == [2, 2, 1, 1])
+        #expect(servers.map(\.failed) == [0, 1, 0, 0])
+        #expect(servers.map { $0.parts.map(\.label) } == [[], ["list_issues"], ["read__page"], ["list_issues"]])
+        #expect(servers[1].parts.first?.value == 2)
+        #expect(insights.stats.toolCalls == 7)
+
+        let call = tool("mcp_tool", issues)
+        #expect(call.title == "linear › list_issues")
+        #expect(call.matches("linear issues", sessionName: nil))
+    }
+
+    @Test func keepsMCPInTheListWhenOtherToolsAreUsedMore() {
+        func tool(_ name: String) -> TelemetryEvent { TelemetryFixtures.event("tool_result", ["tool_name": .text(name)]) }
+        let others = (0 ..< 12).flatMap { [tool("Tool\($0)"), tool("Tool\($0)")] }
+        let insights = AgentInsights(others + [tool("mcp__linear__get_issue")]) { _ in nil }
+        #expect(insights.tools.count == AgentInsights.maxLines)
+        #expect(insights.tools.last?.label == AgentInsights.mcp)
+    }
+
+    @MainActor @Test func showsMCPServersFromAnyPage() {
+        let screen = AgentsScreen()
+        screen.toggleMCP()
+        #expect(screen.page == .insights && screen.showsMCP)
+        screen.toggleMCP()
+        #expect(screen.page == .insights && !screen.showsMCP)
+        screen.toggleMCP()
+        screen.page = .room
+        screen.toggleMCP()
+        #expect(screen.page == .insights && screen.showsMCP)
+    }
 }
 
 @MainActor struct AgentTurnStateTests {
