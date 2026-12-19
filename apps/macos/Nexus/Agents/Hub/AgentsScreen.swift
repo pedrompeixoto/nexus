@@ -149,12 +149,4 @@ nonisolated extension TelemetryEvent {
     static func isBackground(_ key: String) -> Bool {
         ["anthropic.", "event.", "session.", "terminal.", "prompt.id", "message.uuid", "agent_id"].contains { key.hasPrefix($0) }
     }
-
-    /// Whether the search finds it by its name, its session's or any attribute.
-    func matches(_ search: String, sessionName: String?) -> Bool {
-        let words = search.split(separator: " ")
-        guard !words.isEmpty else { return true }
-        let texts = [name, title, sessionName ?? ""] + attributes.flatMap { [$0.key, $0.value.text] }
-        return words.allSatisfy { word in texts.contains { $0.localizedStandardContains(word) } }
-    }
 }

@@ -1,6 +1,26 @@
 import SwiftUI
 
-struct AgentInsightsView: View {
+/// Adds up the events apart from the rest of the screen, so that an agent's
+/// change of state doesn't do it again. New events do, because the telemetry is
+/// observed.
+struct AgentInsightsPage: View, Equatable {
+    let telemetry: AgentTelemetry
+    let filter: AgentFilter
+    @Bindable var screen: AgentsScreen
+    /// By `AgentSession` key.
+    let names: [String: String]
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.telemetry === b.telemetry && a.filter == b.filter && a.screen === b.screen && a.names == b.names
+    }
+
+    var body: some View {
+        let insights = AgentInsights(telemetry.events.lazy.filter(filter.includes)) { names[$0] }
+        AgentInsightsView(insights: insights, showsMCP: $screen.showsMCP) { screen.inspected = $0 }
+    }
+}
+
+private struct AgentInsightsView: View {
     let insights: AgentInsights
     @Binding var showsMCP: Bool
     let inspect: (TelemetryEvent) -> Void

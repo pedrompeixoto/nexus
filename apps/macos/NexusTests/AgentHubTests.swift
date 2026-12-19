@@ -160,10 +160,36 @@ struct AgentCardTests {
 
     @Test func searchesNamesAndDetails() {
         let event = TelemetryFixtures.event("tool_result", ["tool_name": .text("Bash"), "tool_input": .text("{\"command\":\"npm test\"}")])
-        #expect(event.matches("", sessionName: nil))
-        #expect(event.matches("bash NPM", sessionName: nil))
-        #expect(event.matches("otter test", sessionName: "brave-otter"))
-        #expect(!event.matches("bash yarn", sessionName: "brave-otter"))
+        func finds(_ search: String, sessionName: String? = nil) -> Bool { !EventSearch(search).filter([event]) { _ in sessionName }.isEmpty }
+        #expect(finds(""))
+        #expect(finds("bash NPM"))
+        #expect(finds("otter test", sessionName: "brave-otter"))
+        #expect(!finds("bash yarn", sessionName: "brave-otter"))
+    }
+
+    @Test(arguments: [
+        "CAFÉ", "cafe", "Cafe\u{301}", "résumé", "RESUME", "über", "uber", "Straße", "STRASSE", "istanbul", "İstanbul", "日本", "ﬁle", "file",
+        "ｗｉｄｅ", "wide", "naïve.txt", "\"command\"", "\\n", "🦦", "tool_name", "Bash", "bashtool", "resultBash", "한국", "Ω", "ω", "",
+    ]) func findsWhatAStandardSearchFinds(search: String) {
+        let values = ["café Résumé.md", "ÜBER naive.txt", "Straße", "Istanbul", "日本語 한국어", "ﬁle ｗｉｄｅ", "{\"command\":\"a\\nb\"}", "🦦 ω", "plain"]
+        for value in values {
+            let event = TelemetryFixtures.event("tool_result", ["tool_name": .text("Bash"), "tool_input": .text(value)])
+            let texts = [event.name, event.title] + event.attributes.flatMap { [$0.key, $0.value.text] }
+            let expected = search.isEmpty || texts.contains { $0.localizedStandardContains(search) }
+            #expect(!EventSearch(search).filter([event]) { _ in nil }.isEmpty == expected, "\(search) in \(value)")
+        }
+    }
+
+    @MainActor @Test func searchesThousandsOfEventsWithinAKeystroke() {
+        let telemetry = AgentTelemetry()
+        let output = String(repeating: "Some output of a tool, with a path such as /Users/example/Projects. ", count: 20)
+        telemetry.receive((0 ..< AgentTelemetry.maxEvents).map { number in
+            TelemetryFixtures.event("tool_result", session: "s\(number % 20)", ["tool_name": .text("Bash"), "tool_input": .text("\(output)\(number)")])
+        })
+        var found: [TelemetryEvent] = []
+        let time = ContinuousClock().measure { found = EventSearch("bash 4999").filter(telemetry.events) { $0 } }
+        #expect(found.count == 1)
+        #expect(time < .milliseconds(500))
     }
 
     @Test func addsUpInsights() {
@@ -208,7 +234,7 @@ struct AgentCardTests {
 
         let call = tool("mcp_tool", issues)
         #expect(call.title == "linear › list_issues")
-        #expect(call.matches("linear issues", sessionName: nil))
+        #expect(!EventSearch("linear issues").filter([call]) { _ in nil }.isEmpty)
     }
 
     @Test func keepsMCPInTheListWhenOtherToolsAreUsedMore() {
@@ -250,6 +276,46 @@ struct AgentCardTests {
         #expect(model.sessions["claude-code:s"]?.mood == .finished)
         send(.promptSubmitted, after: 20, to: model)
         #expect(model.sessions["claude-code:s"]?.finishedAt == nil)
+    }
+
+    /// With nobody selected.
+    @Test func theTranscriptStaysOnASessionWhileItWorks() {
+        let model = AgentFixtures.model()
+        let telemetry = AgentTelemetry()
+        var seconds = 0.0
+        func hook(_ kind: AgentEvent.Kind, _ session: String) {
+            seconds += 1
+            model.receive(AgentEvent(
+                source: .claudeCode, sessionID: session, parentID: nil, kind: kind, cwd: nil, activity: nil, name: nil, agentType: nil,
+                timestamp: TelemetryFixtures.start.addingTimeInterval(seconds)
+            ))
+        }
+        func work(_ session: String) {
+            seconds += 1
+            telemetry.receive([TelemetryFixtures.modelCall(session: session, prompt: session, after: seconds)])
+        }
+        var followed: String? { model.followedSession(in: telemetry.sessions) }
+
+        #expect(followed == nil)
+        hook(.promptSubmitted, "a")
+        #expect(followed == nil, "It has nothing to show yet")
+        work("a")
+        #expect(followed == "claude-code:a")
+        hook(.promptSubmitted, "b")
+        for session in ["b", "a", "b", "a"] {
+            work(session)
+            #expect(followed == "claude-code:b")
+        }
+        hook(.needsInput, "b")
+        work("a")
+        #expect(followed == "claude-code:b")
+        hook(.turnEnded, "b")
+        #expect(followed == "claude-code:a")
+        work("a")
+        hook(.turnEnded, "a")
+        #expect(followed == "claude-code:a", "The last one to finish")
+        work("unknown")
+        #expect(followed == "claude-code:a")
     }
 
     @Test func passesEventsOn() {

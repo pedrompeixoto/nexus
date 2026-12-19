@@ -137,6 +137,7 @@ final class AgentTelemetry {
             if let key = Self.deliveryKey(event), !seen.insert(key).inserted { continue }
             nextID += 1
             event.id = nextID
+            event.searchText = EventSearch.text(event)
             events.append(event)
             totals.add(event)
             sessions[event.sessionKey, default: SessionTelemetry()].add(event)

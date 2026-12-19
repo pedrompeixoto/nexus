@@ -48,6 +48,8 @@ nonisolated struct TelemetryEvent: Identifiable, Equatable, Sendable {
     /// Nil for the session's main agent.
     var agentID: String?
     var attributes: [String: TelemetryValue]
+    /// Set by the model, so that each key of a search doesn't make it again.
+    var searchText: [UInt8]?
 
     var kind: Kind {
         switch name {

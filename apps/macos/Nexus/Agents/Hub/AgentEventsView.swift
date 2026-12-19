@@ -1,19 +1,25 @@
 import SwiftUI
 
 /// Every event as it arrived, newest first.
-struct AgentEventsView: View {
+struct AgentEventsView: View, Equatable {
     static let maxRows = 500
 
-    let events: [TelemetryEvent]
-    /// Off when they're all from the same one.
-    let showsSession: Bool
+    let telemetry: AgentTelemetry
+    let filter: AgentFilter
     @Bindable var screen: AgentsScreen
-    let name: (String) -> String?
+    /// By `AgentSession` key.
+    let names: [String: String]
     @FocusState.Binding var isSearching: Bool
     let leaveSearch: () -> Void
 
+    /// So that an agent's change of state doesn't search every event again.
+    /// New events do, because the telemetry is observed.
+    static func == (a: Self, b: Self) -> Bool {
+        a.telemetry === b.telemetry && a.filter == b.filter && a.screen === b.screen && a.names == b.names
+    }
+
     var body: some View {
-        let found = events.filter { $0.matches(screen.search, sessionName: name($0.sessionKey)) }
+        let found = EventSearch(screen.search).filter(telemetry.events.lazy.filter(filter.includes)) { names[$0] }
         let counts = Dictionary(grouping: found, by: \.group).mapValues(\.count)
         let rows = found.filter { !screen.hiddenGroups.contains($0.group) }
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -77,7 +83,7 @@ struct AgentEventsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(rows.suffix(Self.maxRows).reversed()) { event in
-                    EventRow(event: event, sessionName: showsSession ? name(event.sessionKey) ?? AgentSession.nickname(for: event.sessionID) : nil) {
+                    EventRow(event: event, sessionName: filter == .all ? names[event.sessionKey] ?? AgentSession.nickname(for: event.sessionID) : nil) {
                         screen.inspected = event
                     }
                     Rectangle()
