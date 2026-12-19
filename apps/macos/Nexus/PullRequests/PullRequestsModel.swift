@@ -12,7 +12,12 @@ final class PullRequestsModel {
         /// Why the page after the loaded rows failed.
         fileprivate(set) var pageError: GitHubError?
 
-        var rows: [PullRequest] { list?.rows ?? [] }
+        /// The loaded rows that match the filters.
+        fileprivate(set) var rows: [PullRequest] = []
+        /// Loaded rows whose status the filters need and that has none yet.
+        fileprivate(set) var uncheckedCount = 0
+        fileprivate(set) var isFiltered = false
+
         var needsPage: Bool { list?.hasMore ?? true }
         /// The first page neither loaded nor failed yet.
         var isPending: Bool { list == nil && pageError == nil }
@@ -36,33 +41,57 @@ final class PullRequestsModel {
     /// Why the last statuses failed to load. Their rows keep placeholders.
     private(set) var statusError: GitHubError?
     var selection: PullRequest.ID?
+    private(set) var filters: PullRequestFilters
     /// Where the list was when its view went away, so going back shows the
     /// same rows. Only the view reads it, when it comes back.
     @ObservationIgnored var place: ScrollPlace.Mark?
 
     private let loader: any PullRequestLoading
     private let cache: (any PullRequestStoring)?
+    private let store: (any SettingsStore)?
     private let now: () -> Date
     /// Goes up with each refresh, so a page asked for before it is dropped.
     private var generation = 0
     /// The account whose pull requests are shown.
     private var account: String?
 
-    /// Without a cache, nothing is saved or shown from a previous launch.
+    /// Without a cache, nothing is saved or shown from a previous launch, and
+    /// without a store, no filters are.
     init(
         loader: any PullRequestLoading = GitHubPullRequestSearch(),
         cache: (any PullRequestStoring)? = nil,
+        store: (any SettingsStore)? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.loader = loader
         self.cache = cache
+        self.store = store
+        filters = store.map(PullRequestFilters.init(store:)) ?? PullRequestFilters()
         self.now = now
     }
 
     subscript(section: PullRequestSection) -> SectionState {
-        states[section] ?? SectionState()
+        var state = states[section] ?? SectionState()
+        let loaded = state.list?.rows ?? []
+        state.isFiltered = filters.isActive
+        guard state.isFiltered else {
+            state.rows = loaded
+            return state
+        }
+        for pullRequest in loaded {
+            switch filters.matches(pullRequest, statuses[pullRequest.id]) {
+            case true?: state.rows.append(pullRequest)
+            case false?: break
+            case nil: state.uncheckedCount += 1
+            }
+        }
+        return state
     }
 
+    /// Every loaded row, whatever the filters.
+    var loadedRows: [PullRequest] { PullRequestSection.allCases.flatMap { states[$0]?.list?.rows ?? [] } }
+
+    /// The loaded rows that match the filters.
     var rows: [PullRequest] { PullRequestSection.allCases.flatMap { self[$0].rows } }
 
     var hasLoaded: Bool { PullRequestSection.allCases.contains { self[$0].list != nil } }
@@ -70,6 +99,23 @@ final class PullRequestsModel {
     /// Every section loaded, and none has a pull request.
     var isEmpty: Bool {
         PullRequestSection.allCases.allSatisfy { self[$0].list?.rows.isEmpty == true && !self[$0].needsPage }
+    }
+
+    /// Everything loaded, and the filters leave none of it.
+    var hasNoMatches: Bool {
+        filters.isActive && !isEmpty && PullRequestSection.allCases.allSatisfy {
+            let state = self[$0]
+            return state.rows.isEmpty && state.uncheckedCount == 0 && !state.needsPage
+        }
+    }
+
+    func toggle(_ option: PullRequestFilters.Option) { setFilters { $0.toggle(option) } }
+    func clearFilters(in group: PullRequestFilters.Group) { setFilters { $0.clear(group) } }
+    func clearFilters() { setFilters { $0 = PullRequestFilters() } }
+
+    private func setFilters(_ change: (inout PullRequestFilters) -> Void) {
+        keepingSelection { change(&filters) }
+        if let store { filters.save(to: store) }
     }
 
     var partialErrors: [String] {
@@ -131,7 +177,7 @@ final class PullRequestsModel {
             if failures.isEmpty {
                 lastUpdated = now()
                 isShowingSaved = false
-                let shown = Set(rows.map(\.id))
+                let shown = Set(loadedRows.map(\.id))
                 statuses = statuses.filter { shown.contains($0.key) }
                 save()
             }
@@ -241,7 +287,8 @@ final class PullRequestsModel {
         guard !pullRequests.isEmpty else { return }
         do {
             // Still right for these pull requests, even after a refresh started.
-            statuses.merge(try await loader.statuses(of: pullRequests.map(\.id), token: token)) { $1 }
+            let loaded = try await loader.statuses(of: pullRequests.map(\.id), token: token)
+            keepingSelection { statuses.merge(loaded) { $1 } }
         } catch {
             guard generation == self.generation, let failure = Self.gitHubError(error) else { return }
             statusError = failure
@@ -279,8 +326,13 @@ final class PullRequestsModel {
     }
 
     private func show(_ state: SectionState, in section: PullRequestSection) {
+        keepingSelection { states[section] = state }
+    }
+
+    /// Selects a row nearby if the change takes the selected one away.
+    private func keepingSelection(_ change: () -> Void) {
         let oldOrder = rows.map(\.id)
-        states[section] = state
+        change()
         // Until Mine answers, the first row isn't known.
         guard selection != nil || !self[.mine].isPending else { return }
         selection = Self.reconcile(selection: selection, oldOrder: oldOrder, newOrder: rows.map(\.id))

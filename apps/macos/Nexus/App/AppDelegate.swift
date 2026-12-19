@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let dotfiles: DotfilesModel
     let navigation = AppNavigation()
     /// Here, so the list loads at launch, before its view opens.
-    let pullRequests = PullRequestsModel(cache: PullRequestCache())
+    let pullRequests = PullRequestsModel(cache: PullRequestCache(), store: UserDefaults.standard)
     let agents: AgentsModel
     let agentConnection = AgentConnection()
     let agentPreferences = AgentPreferences()

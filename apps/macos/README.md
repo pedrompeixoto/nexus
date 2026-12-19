@@ -203,6 +203,13 @@ Review and CI status make the search several times slower, so they load in a
 second request per page (`nodes(ids:)`). Until it arrives, a row shows
 placeholder badges, or its old status after a refresh.
 
+f opens the filters for CI, review and draft status, and F clears them. They
+compare with the status in a row's badges instead of adding to the search,
+because GitHub's `review:` filters depend on branch protection and can disagree
+with the badges. With a filter on, pages keep loading while the end of a
+section is in view, so filters cover every pull request. Nexus keeps them
+between launches.
+
 Nexus loads the list at launch. It saves the first page of each section, with
 statuses, in `~/Library/Application Support/Nexus/PullRequests/`, one file per
 GitHub account and never with the token. At the next launch that list shows at

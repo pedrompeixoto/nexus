@@ -479,7 +479,7 @@ const SECTIONS = [
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
     ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
-  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['settings', 'Settings']]],
+  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['filters', 'Filters'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
@@ -687,6 +687,14 @@ function render() {
         <div class="row has-icon">${page}</div></div>`).join('')}
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last row loads the next page when it comes into view, or says why it couldn't.</p></section>
+
+  <section id="filters">${sectionHead('filters', 'Filters')}
+    <div class="card flex">
+      <button class="btn secondary">Filter <span class="kbd">f</span></button>
+      <button class="btn secondary compact">CI: Failing or Pending ${icon('x')}</button>
+      <button class="btn secondary compact">Draft: Ready ${icon('x')}</button>
+      <button class="btn plain compact">Clear <span class="kbd">F</span></button>
+    </div></section>
 
   <section id="settings">${sectionHead('settings', 'Settings')}
     <div class="settings-window" role="group" aria-label="Example settings window">

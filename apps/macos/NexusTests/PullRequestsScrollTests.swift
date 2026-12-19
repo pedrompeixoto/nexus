@@ -34,6 +34,28 @@ struct PullRequestsScrollTests {
         #expect(harness.rowCount < 20)
     }
 
+    @Test func aFilterFindsMatchesOnPagesNobodyScrolledTo() async throws {
+        let failing = PullRequestStatus(review: .none, checks: .failing)
+        let loader = FakeLoader(
+            mine: makePullRequests("m", 14), involved: makePullRequests("i", 60), statuses: ["i2": failing, "i59": failing], pageSize: 12
+        )
+        let harness = try await Harness(loader)
+        harness.model.toggle(.checks(.failing))
+        try await harness.wait { !PullRequestSection.allCases.contains { harness.model[$0].needsPage || harness.model[$0].uncheckedCount > 0 } }
+        #expect(harness.model.rows.map(\.id) == ["i2", "i59"])
+        #expect(harness.model.selection == "i2")
+    }
+
+    @Test(arguments: [CheckStatus.passing, .none]) func theKeyboardClearsTheFilters(checks: CheckStatus) async throws {
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 5), pageSize: 12))
+        harness.model.toggle(.checks(checks))
+        #expect(harness.model.hasNoMatches == (checks == .none))
+        try await harness.waitForNothingMore()
+        harness.press("F", keyCode: 3)
+        try await harness.wait { !harness.model.filters.isActive }
+        #expect(harness.rowCount == 5)
+    }
+
     @Test func aFailedPageWaitsForARetry() async throws {
         let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
