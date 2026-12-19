@@ -1,9 +1,12 @@
 import SwiftUI
 
-struct PullRequestRow: View {
+struct PullRequestRow: View, Equatable {
     let pullRequest: PullRequest
     /// Nil until it loads.
     let status: PullRequestStatus?
+    /// How long ago it changed, for VoiceOver. The list gives it, so that a row
+    /// is built again when its age changes. The age on screen updates by itself.
+    let spokenAge: String
     let isSelected: Bool
     let showsFocus: Bool
     let open: () -> Void
@@ -89,6 +92,17 @@ struct PullRequestRow: View {
         .onHover { isHovered = $0 }
     }
 
+    /// Whether the row looks the same, so it isn't built again when another one
+    /// changes. The closures can't be compared, and needn't be: they only
+    /// depend on the pull request and on models that outlive the row.
+    static func == (a: Self, b: Self) -> Bool {
+        a.pullRequest == b.pullRequest && a.status == b.status && a.spokenAge == b.spokenAge
+            && a.isSelected == b.isSelected && a.showsFocus == b.showsFocus
+            && a.review == b.review && a.reviewTerminal == b.reviewTerminal
+            && a.babysitter == b.babysitter && a.babysitterTerminal == b.babysitterTerminal
+            && (a.onBabysit == nil) == (b.onBabysit == nil)
+    }
+
     /// Where the row's actions go. They can't be inside the row's own button.
     private struct ActionPlace: PreferenceKey {
         static let defaultValue: Anchor<CGRect>? = nil
@@ -145,7 +159,6 @@ struct PullRequestRow: View {
     }
 
     private var accessibilityLabel: String {
-        let updated = pullRequest.updatedAt.formatted(.relative(presentation: .named))
         return [
             pullRequest.title,
             "\(pullRequest.repository) number \(pullRequest.number)",
@@ -155,7 +168,7 @@ struct PullRequestRow: View {
             Self.checksBadge(status).spokenLabel,
             review.map { "Local review: \(Badge($0).spokenLabel)" },
             babysitter.map { Badge($0).spokenLabel },
-            "updated \(updated)",
+            "updated \(spokenAge)",
         ]
         .compactMap { $0 }
         .joined(separator: ", ")

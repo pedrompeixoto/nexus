@@ -123,7 +123,7 @@ struct PullRequestsWidthTests {
     }
 
     private static func row(_ pr: PullRequest, _ status: PullRequestStatus?) -> PullRequestRow {
-        PullRequestRow(pullRequest: pr, status: status, isSelected: false, showsFocus: false, open: {}, copy: {})
+        PullRequestRow(pullRequest: pr, status: status, spokenAge: "now", isSelected: false, showsFocus: false, open: {}, copy: {})
     }
 
     /// Measured as the row's layout measures them.
@@ -156,5 +156,29 @@ struct PullRequestsWidthTests {
 
     private static func size(of view: some View, proposed width: CGFloat) -> CGSize {
         NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 2000))
+    }
+}
+
+@MainActor
+struct PullRequestRowEqualityTests {
+    private func row(_ pullRequest: PullRequest = makePullRequest("a", updated: 1), age: String = "now", _ change: (inout PullRequestRow) -> Void = { _ in }) -> PullRequestRow {
+        var row = PullRequestRow(pullRequest: pullRequest, status: nil, spokenAge: age, isSelected: false, showsFocus: false, open: {}, copy: {})
+        change(&row)
+        return row
+    }
+
+    @Test func aRowIsOnlyBuiltAgainWhenItLooksDifferent() {
+        #expect(row() == row { $0.onReview = { _ in } })
+        #expect(row() != row(makePullRequest("a", updated: 2)))
+        #expect(row() != row(age: "1 minute ago"), "VoiceOver would read an old age")
+        #expect(row() != row { $0.reviewTerminal = TerminalApp(id: "other", name: "Other") })
+        #expect(row() != row { $0.onBabysit = { _ in } })
+        let pr = makePullRequest("a", updated: 1)
+        func selected(_ isSelected: Bool, focus: Bool, status: PullRequestStatus? = nil) -> PullRequestRow {
+            PullRequestRow(pullRequest: pr, status: status, spokenAge: "now", isSelected: isSelected, showsFocus: focus, open: {}, copy: {})
+        }
+        #expect(selected(false, focus: false) != selected(true, focus: false))
+        #expect(selected(true, focus: false) != selected(true, focus: true))
+        #expect(selected(false, focus: false) != selected(false, focus: false, status: PullRequestStatus(review: .approved, checks: .passing)))
     }
 }

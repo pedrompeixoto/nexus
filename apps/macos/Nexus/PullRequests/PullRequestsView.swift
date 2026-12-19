@@ -643,6 +643,7 @@ private struct PullRequestSectionView: View {
                     PullRequestRow(
                         pullRequest: pr,
                         status: statuses[pr.id],
+                        spokenAge: pr.updatedAt.formatted(.relative(presentation: .named)),
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },
@@ -654,6 +655,7 @@ private struct PullRequestSectionView: View {
                         babysitterTerminal: babysitters.terminal(of: pr.id),
                         onBabysit: onBabysit.map { onBabysit in { onBabysit(pr, $0) } }
                     )
+                    .equatable()
                 }
                 .id(pr.id)
             }
