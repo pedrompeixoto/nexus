@@ -6,9 +6,8 @@ struct PullRequestsView: View {
     let reviews: ReviewsModel
 
     @Environment(\.paletteRegistry) private var palette
+    /// The list, or the message in its place when nothing matches.
     @FocusState private var listFocused: Bool
-    /// Its own, since the list's is still set while this replaces the list.
-    @FocusState private var noMatchesFocused: Bool
     @FocusState private var searchFocused: Bool
     @State private var listHasFocus = false
     @State private var keys = ListKeys()
@@ -17,6 +16,8 @@ struct PullRequestsView: View {
     @State private var confirmation: Confirmation?
     @State private var scrollPosition = ScrollPosition()
     @State private var place: ScrollPlace
+    /// A row to scroll to that isn't laid out yet, so its place isn't known.
+    @State private var rowToReveal: PullRequest.ID?
 
     /// Before a finished review goes, since that can't be undone.
     private struct Confirmation {
@@ -71,7 +72,7 @@ struct PullRequestsView: View {
             Text("This deletes the finished review and its worktree. Your clone isn't touched.")
         }
         .onChange(of: showsFilters) { _, shows in
-            if !shows { focusContent() }
+            if !shows { listFocused = true }
         }
     }
 
@@ -129,8 +130,8 @@ struct PullRequestsView: View {
                 label: "Search pull requests",
                 text: Binding { model.query.text } set: { model.search(for: $0) },
                 isFocused: $searchFocused,
-                perform: { perform($0) },
-                leave: focusContent
+                perform: perform,
+                leave: { listFocused = true }
             )
             .frame(maxWidth: Size.rowTitle)
             .layoutPriority(1)
@@ -154,10 +155,6 @@ struct PullRequestsView: View {
         )
     }
 
-    private func focusContent() {
-        if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
-    }
-
     @ViewBuilder private var content: some View {
         if model.hasLoaded {
             VStack(spacing: 0) {
@@ -174,18 +171,24 @@ struct PullRequestsView: View {
                 }
                 if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
-                } else if model.hasNoMatches {
-                    NoMatchingPullRequestsState(
-                        query: model.query, filters: model.filters,
-                        clearSearch: { model.search(for: "") }, clearFilters: { model.clearFilters() }
-                    )
-                        .focusable()
-                        .focused($noMatchesFocused)
-                        .focusEffectDisabled()
-                        .onKeyPress(phases: .down) { handleSearchKey($0) }
-                        .onAppear { if !searchFocused { noMatchesFocused = true } }
                 } else {
-                    list
+                    // One view has focus for both. Handing it from one to the
+                    // other can fail, and then no key works.
+                    VStack(spacing: 0) {
+                        if model.hasNoMatches {
+                            NoMatchingPullRequestsState(
+                                query: model.query, filters: model.filters,
+                                clearSearch: { model.search(for: "") }, clearFilters: { model.clearFilters() }
+                            )
+                        } else {
+                            list
+                        }
+                    }
+                    .focusable()
+                    .focused($listFocused)
+                    .focusEffectDisabled()
+                    .onKeyPress(phases: .down, action: handleKey)
+                    .onAppear { if !searchFocused { listFocused = true } }
                 }
             }
         } else if let error = model.error {
@@ -234,11 +237,11 @@ struct PullRequestsView: View {
                     scrollPosition.scrollTo(y: offset)
                 }
             }
-            .focusable()
-            .focused($listFocused)
-            .focusEffectDisabled()
-            .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
-            .onAppear { if !searchFocused { listFocused = true } }
+            .onChange(of: rowToReveal) { _, row in
+                guard let row else { return }
+                proxy.scrollTo(row)
+                rowToReveal = nil
+            }
             .onDisappear { model.place = place.mark(in: sections) }
         }
     }
@@ -323,9 +326,10 @@ struct PullRequestsView: View {
         return .handled
     }
 
-    private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         if handleSearchKey(press) == .handled { return .handled }
+        if model.hasNoMatches { return .ignored }
         if let pr = model.selectedPullRequest, let action = ReviewAction.action(for: press.characters, review: reviews[pr.id]) {
             review(pr, action)
             return .handled
@@ -344,13 +348,12 @@ struct PullRequestsView: View {
         case .pending:
             return .handled
         case let .command(command):
-            perform(command, proxy: proxy)
+            perform(command)
             return .handled
         }
     }
 
-    /// The search field has no proxy, which is only for a list that isn't laid out yet.
-    private func perform(_ command: ListCommand, proxy: ScrollViewProxy? = nil) {
+    private func perform(_ command: ListCommand) {
         switch command {
         case .up: model.moveSelection(by: -1)
         case .down: model.moveSelection(by: 1)
@@ -369,7 +372,7 @@ struct PullRequestsView: View {
         switch place.show(selection, in: sections) {
         case .inView: break
         case let .scroll(offset): scrollPosition.scrollTo(y: offset)
-        case .unknown: proxy?.scrollTo(selection)
+        case .unknown: rowToReveal = selection
         }
     }
 
