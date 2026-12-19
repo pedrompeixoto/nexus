@@ -18,7 +18,7 @@ Without mise, from this folder:
 ```sh
 xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build build
 open build/Build/Products/Debug/Nexus.app
-xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
+scripts/test_app.sh
 ```
 
 Builds are signed to run locally, so no Apple developer team is needed.
@@ -111,6 +111,7 @@ every worktree shares.
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/run_app.py` | Runs the dev and QA copies of the app |
+| `scripts/test_app.sh` | Builds the tests and runs them in three copies of the app at the same time |
 | `scripts/package_app.sh` | Builds the Release configuration with a version and zips it. Builds from Xcode and the other tasks say 0.0.0 |
 | `scripts/next_version.sh` | Prints the version after the latest release tag, for the release form |
 | `scripts/release.sh` | Tags `main` as a new version, which GitHub Actions then builds and publishes |

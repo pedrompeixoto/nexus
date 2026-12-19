@@ -55,8 +55,7 @@ jobs:
       - name: Check the generated tokens
         run: python3 apps/macos/scripts/generate_tokens.py --check
       - name: Test the macOS app
-        working-directory: apps/macos
-        run: xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
+        run: apps/macos/scripts/test_app.sh
       - name: Package the macOS app
         run: apps/macos/scripts/package_app.sh "$VERSION" "$GITHUB_RUN_NUMBER"
       - name: Publish the release
