@@ -78,8 +78,15 @@ final class FakeLoader: PullRequestLoading {
         let start: PullRequestPageStart
     }
 
+    struct Search: Hashable {
+        let section: PullRequestSection
+        let text: String
+    }
+
     private struct State {
         var pullRequests: [PullRequestSection: [PullRequest]]
+        var searches: [Search] = []
+        var holdsSearches = false
         var partialErrors: [String] = []
         var tokenFailure: (any Error)?
         var failures: [PullRequestSection: any Error] = [:]
@@ -132,6 +139,9 @@ final class FakeLoader: PullRequestLoading {
     }
 
     var requests: [Request] { state.withLock { $0.requests } }
+    var searches: [Search] { state.withLock { $0.searches } }
+    func holdSearches() { state.withLock { $0.holdsSearches = true } }
+    func releaseSearches() { state.withLock { $0.holdsSearches = false } }
 
     func requestCount(_ section: PullRequestSection) -> Int {
         requests.count { $0.section == section }
@@ -159,6 +169,21 @@ final class FakeLoader: PullRequestLoading {
         while state.withLock({ $0.holdsToken }) { try await Task.sleep(for: .milliseconds(1)) }
         if let error = state.withLock({ $0.tokenFailure }) { throw error }
         return "test-token"
+    }
+
+    /// Finds pull requests as GitHub does, by whole words in the title, or by number.
+    func matches(_ text: String, in section: PullRequestSection, token: String) async throws -> [PullRequest] {
+        let (pullRequests, failure) = state.withLock { state in
+            state.searches.append(Search(section: section, text: text))
+            return (state.pullRequests[section] ?? [], state.failures[section])
+        }
+        while state.withLock({ $0.holdsSearches }) { try await Task.sleep(for: .milliseconds(1)) }
+        if let failure { throw failure }
+        let terms = text.split(separator: " ").filter { $0 != "in:title" }.map { $0.filter { $0 != "\"" }.lowercased() }
+        return Array(PullRequestList.sortedByUpdate(pullRequests).filter { pr in
+            let words = Set(pr.title.lowercased().split(separator: " ").map(String.init) + [String(pr.number)])
+            return words.isSuperset(of: terms)
+        }.prefix(25))
     }
 
     func page(of section: PullRequestSection, from start: PullRequestPageStart, token: String) async throws -> PullRequestPage {

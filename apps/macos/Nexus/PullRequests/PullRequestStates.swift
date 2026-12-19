@@ -263,25 +263,43 @@ private struct CopyButton: View {
 }
 
 struct NoMatchingPullRequestsState: View {
+    let query: PullRequestQuery
     let filters: PullRequestFilters
-    let clear: () -> Void
+    let clearSearch: () -> Void
+    let clearFilters: () -> Void
 
     var body: some View {
         StateMessage(
-            systemImage: "line.3.horizontal.decrease",
+            systemImage: query.isActive ? "magnifyingglass" : "line.3.horizontal.decrease",
             title: "No matching pull requests",
-            message: "None of your pull requests match \(filters.activeGroups.map(filters.summary(of:)).joined(separator: ", "))."
+            message: "None of your pull requests match \(criteria.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))."
         ) {
             EmptyView()
         } actions: {
-            Button(action: clear) {
-                HStack(spacing: Spacing.xs) {
-                    Text("Clear filters")
-                    ShortcutHint("F", onAccent: true)
-                }
+            if query.isActive {
+                button("Clear search", shortcut: "esc", variant: .primary, action: clearSearch)
             }
-            .buttonStyle(.nexus(.primary))
-            .listButton(action: clear)
+            if filters.isActive {
+                button("Clear filters", shortcut: "F", variant: query.isActive ? .secondary : .primary, action: clearFilters)
+            }
         }
+    }
+
+    private var criteria: [String] {
+        (query.isActive ? ["“\(query.text.trimmingCharacters(in: .whitespaces))”"] : [])
+            + filters.activeGroups.map(filters.summary(of:))
+    }
+
+    private func button(
+        _ title: String, shortcut: String, variant: NexusButtonStyle.Variant, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.xs) {
+                Text(title)
+                ShortcutHint(shortcut, onAccent: variant == .primary)
+            }
+        }
+        .buttonStyle(.nexus(variant))
+        .listButton(action: action)
     }
 }

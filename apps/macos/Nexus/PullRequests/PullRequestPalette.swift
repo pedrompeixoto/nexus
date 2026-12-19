@@ -2,7 +2,7 @@ import AppKit
 
 extension PullRequest {
     var paletteID: String { "pull-request/\(id)" }
-    var reference: String { "\(repository)#\(number)" }
+    nonisolated var reference: String { "\(repository)#\(number)" }
     var systemImage: String { isDraft ? "circle.dashed" : "arrow.triangle.pull" }
 }
 
@@ -53,6 +53,16 @@ enum PullRequestPalette {
                 open: { open(pr) }
             )
         }
+    }
+
+    static func searchActions(isSearching: Bool, focus: @escaping () -> Void, clear: @escaping () -> Void) -> [PaletteEntry] {
+        var actions: [PaletteEntry] = [
+            .action("pull-requests/search", title: "Search…", systemImage: "magnifyingglass", shortcut: "/", perform: focus),
+        ]
+        if isSearching {
+            actions.append(.action("pull-requests/clear-search", title: "Clear Search", systemImage: "xmark", shortcut: "esc", perform: clear))
+        }
+        return actions
     }
 
     static func filterActions(

@@ -423,6 +423,27 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderSearchedPullRequests() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let states: [(String, String, [PullRequestFilters.Option], CGSize)] = [
+            ("some", "acme", [.checks(.failing), .draft(.ready)], Self.windowSize),
+            ("no-match", "session pelican", [], Self.windowSize),
+            ("no-match-filters", "session pelican", [.checks(.failing)], Self.windowSize),
+            ("narrow", "acme", [.checks(.failing), .draft(.ready)], CGSize(width: 701, height: Self.windowSize.height)),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, text, options, size) in states {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                options.forEach(model.toggle)
+                model.search(for: text)
+                let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)
+                try png.write(to: folder.appendingPathComponent("search-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     /// In the narrowest window, where long titles leave no room for the labels
     /// of the widest badges.
     @Test func renderNarrowPullRequests() async throws {
