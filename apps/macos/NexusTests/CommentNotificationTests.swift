@@ -201,7 +201,11 @@ private final class FakeGitHub: @unchecked Sendable {
                 case ("pulls", "reviews"): s.reviews[key] ?? []
                 default: []
                 }
-                return .init(body: "[\(list.joined(separator: ","))]")
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func number(_ name: String) -> Int? { query.first { $0.name == name }?.value.flatMap(Int.init) }
+                let size = number("per_page") ?? 30
+                let page = list.dropFirst(((number("page") ?? 1) - 1) * size).prefix(size)
+                return .init(body: "[\(page.joined(separator: ","))]")
             }
         }
     }
@@ -314,6 +318,21 @@ struct CommentWatcherTests {
             "sam-example requested changes on Fix login redirect",
         ])
         #expect(recorder.alerts.first?.url == URL(string: "https://github.com/acme/widgets/pull/12#discussion_r11"))
+    }
+
+    @Test(arguments: [(99, 1), (150, 2)]) func alertsAboutANewReviewAfterManyOldOnes(old: Int, requests: Int) async {
+        let github = FakeGitHub()
+        github.update {
+            $0.threads = [threadJSON(id: "t1", updatedAt: "2026-12-12T10:06:00Z")]
+            $0.reviews["acme/widgets#12"] = (1 ..< old).map {
+                reviewJSON($0, by: "sam-example", state: "COMMENTED", body: "Old", at: "2026-12-11T10:00:00Z")
+            } + [reviewJSON(1000, by: "ana-example", state: "APPROVED", at: "2026-12-12T10:05:00Z")]
+        }
+        let recorder = AlertRecorder()
+        await checkAndDeliver(watcher(github, notifier: recorder))
+
+        #expect(recorder.alerts.map(\.id) == ["review-1000"])
+        #expect(github.requestedPaths.count { $0.hasSuffix("/reviews") } == requests)
     }
 
     @Test(arguments: [String?.some("Sat, 12 Dec 2026 10:00:00 GMT"), nil])

@@ -101,6 +101,8 @@ nonisolated struct RESTResponse: Equatable, Sendable {
 
 nonisolated extension GitHubClient {
     static let restBase = URL(string: "https://api.github.com")!
+    /// The most that GitHub puts on a page of a REST list.
+    static let maxPageSize = 100
 
     func get(_ url: URL, token: String, validators: CacheValidators? = nil) async throws -> RESTResponse {
         // Without this, URLSession can answer from its own cache and turn
@@ -152,6 +154,18 @@ nonisolated extension GitHubClient {
     func get<Response: Decodable & Sendable>(_ url: URL, token: String, as _: Response.Type = Response.self) async throws -> Response {
         let response = try await get(url, token: token)
         return try Self.decodeREST(response.body ?? Data())
+    }
+
+    /// Every page of a list. The first page that isn't full is the last one.
+    func getAll<Item: Decodable & Sendable>(_ url: URL, token: String) async throws -> [Item] {
+        var items: [Item] = []
+        for number in 1... {
+            let query = [URLQueryItem(name: "per_page", value: "\(Self.maxPageSize)"), URLQueryItem(name: "page", value: "\(number)")]
+            let page: [Item] = try await get(url.appending(queryItems: query), token: token)
+            items += page
+            if page.count < Self.maxPageSize { break }
+        }
+        return items
     }
 
     func post<Body: Encodable & Sendable, Response: Decodable & Sendable>(

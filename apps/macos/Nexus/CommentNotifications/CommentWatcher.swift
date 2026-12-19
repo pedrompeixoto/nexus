@@ -164,16 +164,16 @@ final class CommentWatcher {
 
     private func comments(on pullRequest: CommentedPullRequest, since: Date, token: String) async throws -> [PullRequestComment] {
         let repo = GitHubClient.restBase.appending(path: "repos/\(pullRequest.repository)")
-        let sinceItems = [URLQueryItem(name: "since", value: Self.timestamp(since)), URLQueryItem(name: "per_page", value: "100")]
+        let sinceItems = [URLQueryItem(name: "since", value: Self.timestamp(since))]
         let issueCommentsURL = repo.appending(path: "issues/\(pullRequest.number)/comments").appending(queryItems: sinceItems)
         let reviewCommentsURL = repo.appending(path: "pulls/\(pullRequest.number)/comments").appending(queryItems: sinceItems)
-        // Reviews can't be filtered by date, but they come oldest first.
-        let reviewsURL = repo.appending(path: "pulls/\(pullRequest.number)/reviews").appending(queryItems: [URLQueryItem(name: "per_page", value: "100")])
+        // Reviews can't be filtered by date and come oldest first, so the new ones are on the last page.
+        let reviewsURL = repo.appending(path: "pulls/\(pullRequest.number)/reviews")
 
         let client = client
-        async let issueComments: [IssueCommentPayload] = client.get(issueCommentsURL, token: token)
-        async let reviewComments: [ReviewCommentPayload] = client.get(reviewCommentsURL, token: token)
-        async let reviews: [ReviewPayload] = client.get(reviewsURL, token: token)
+        async let issueComments: [IssueCommentPayload] = client.getAll(issueCommentsURL, token: token)
+        async let reviewComments: [ReviewCommentPayload] = client.getAll(reviewCommentsURL, token: token)
+        async let reviews: [ReviewPayload] = client.getAll(reviewsURL, token: token)
         let (i, c, r) = try await (issueComments, reviewComments, reviews)
         return i.compactMap { PullRequestComment($0, on: pullRequest) }
             + c.compactMap { PullRequestComment($0, on: pullRequest) }
