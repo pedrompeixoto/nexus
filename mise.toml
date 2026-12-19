@@ -38,8 +38,7 @@ run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -d
 
 [tasks."macos:test"]
 description = "Run the macOS app's unit tests"
-dir = "apps/macos"
-run = "xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test"
+run = "apps/macos/scripts/test_app.sh"
 
 [tasks."macos:run"]
 description = "Build the macOS app and launch it"

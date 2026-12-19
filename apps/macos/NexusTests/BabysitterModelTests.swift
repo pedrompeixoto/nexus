@@ -4,13 +4,12 @@ import Testing
 
 /// Runs real Git, and the real scripts of a session, with a script in place of
 /// `claude` and without Terminal.
+/// One at a time, because many at once keep a small CI runner from the tests
+/// that measure time.
 @MainActor
 @Suite(.serialized)
 struct BabysitterModelTests {
-    private let root: URL
-    private let clone: URL
-    private let remote: URL
-    private let environment: [String: String]
+    private let fixture: GitFixture
     private let store = MemoryStore()
     private let terminals = TerminalSettings.fake(installed: TerminalApp.supported)
     private let activity = FakeActivity()
@@ -42,27 +41,22 @@ struct BabysitterModelTests {
         isolated deinit { for process in processes where process.isRunning { process.terminate() } }
     }
 
+    private var root: URL { fixture.root }
+    private var clone: URL { fixture.clone }
+    private var remote: URL { fixture.remote }
+    private var environment: [String: String] { fixture.environment }
     private var babysitters: URL { root.appendingPathComponent("Application Support/babysitters") }
 
-    init() throws {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-babysit-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: temp.appendingPathComponent("bin"), withIntermediateDirectories: true)
-        let physical = try #require(realpath(temp.path, nil))
-        root = URL(fileURLWithPath: String(cString: physical))
-        free(physical)
-        remote = root.appendingPathComponent("github.com/acme/app.git")
-        clone = root.appendingPathComponent("clone")
-        environment = [
-            "HOME": root.path, "PATH": "\(root.path)/bin:/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
-            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
-        ]
-        try git("init", "-q", "--bare", "-b", "main", remote.path, in: root)
-        try git("clone", "-q", remote.path, clone.path, in: root)
-        try write("one", to: clone.appendingPathComponent("a.txt"))
-        try commitAndPush("One", to: "HEAD:main")
-        try commitAndPush("Two", to: "HEAD:refs/pull/7/head")
-        try write("my change", to: clone.appendingPathComponent("a.txt"))
+    private static let template = GitFixture.template("nexus-babysit-template") { fixture in
+        try fixture.write("one", to: fixture.clone.appendingPathComponent("a.txt"))
+        try fixture.git(["add", "a.txt"], in: fixture.clone)
+        try fixture.commitAndPush("One", to: "HEAD:main")
+        try fixture.commitAndPush("Two", to: "HEAD:refs/pull/7/head")
+        try fixture.write("my change", to: fixture.clone.appendingPathComponent("a.txt"))
+    }
+
+    init() async throws {
+        fixture = try await GitFixture.copy(of: Self.template, name: "nexus-babysit")
         store.set(try JSONEncoder().encode(["acme/app": clone.path]), forKey: CloneFolders.key)
 
         let claude = root.appendingPathComponent("bin/claude")
@@ -242,7 +236,7 @@ struct BabysitterModelTests {
         let folder = folder(try #require(model.babysitters["pr"]))
         let worktree = folder.appendingPathComponent("worktree")
         try write("a fix nobody wanted", to: worktree.appendingPathComponent("a.txt"))
-        try commitAndPush("Three", to: "HEAD:refs/pull/7/head")
+        try fixture.commitAndPush("Three", to: "HEAD:refs/pull/7/head")
         try run(folder.appendingPathComponent("bin/nexus-pr-latest"), [], in: worktree)
         #expect(try git("rev-parse", "HEAD", in: worktree) == git("rev-parse", "refs/pull/7/head", in: remote))
         #expect(try git("status", "--porcelain", in: worktree).isEmpty)
@@ -356,37 +350,26 @@ struct BabysitterModelTests {
         ((try? FileManager.default.contentsOfDirectory(atPath: babysitters.path)) ?? []).filter { UUID(uuidString: $0) != nil }
     }
 
-    private func commitAndPush(_ message: String, to ref: String) throws {
-        try write(message, to: clone.appendingPathComponent("b.txt"))
-        try git("add", "b.txt", in: clone)
-        if message == "One" { try git("add", "a.txt", in: clone) }
-        try git("commit", "-qm", message, in: clone)
-        try git("push", "-q", "origin", ref, in: clone)
-    }
-
     private func write(_ text: String, to file: URL) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try text.write(to: file, atomically: true, encoding: .utf8)
+        try fixture.write(text, to: file)
     }
 
     @discardableResult
     private func git(_ arguments: String..., in folder: URL) throws -> String {
-        try run(URL(fileURLWithPath: "/usr/bin/git"), arguments, in: folder)
+        try fixture.git(arguments, in: folder)
     }
 
     @discardableResult
     private func run(_ executable: URL, _ arguments: [String], in folder: URL) throws -> String {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.currentDirectoryURL = folder
-        process.environment = environment
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0, "\(executable.lastPathComponent) \(arguments.joined(separator: " "))")
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        try fixture.run(executable, arguments, in: folder)
+    }
+}
+
+private extension GitFixture {
+    func commitAndPush(_ message: String, to ref: String) throws {
+        try write(message, to: clone.appendingPathComponent("b.txt"))
+        try git(["add", "b.txt"], in: clone)
+        try git(["commit", "-qm", message], in: clone)
+        try git(["push", "-q", "origin", ref], in: clone)
     }
 }
