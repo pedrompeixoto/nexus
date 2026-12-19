@@ -43,7 +43,7 @@ struct ReviewNoticeBanner: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text("\(notice.problem.title) \(Text("\(notice.repository)#\(notice.number)".codeSafe).foregroundStyle(Color.textSecondary))")
+                    Text("\(notice.problem.title) · \(notice.repository)#\(String(notice.number))")
                         .textStyle(.body, weight: .semibold)
                         .foregroundStyle(Color.textPrimary)
                     Text(notice.problem.message(repository: notice.repository))
@@ -78,6 +78,8 @@ struct ReviewNoticeBanner: View {
             .help("Dismiss")
             .accessibilityLabel("Dismiss")
         }
+        // Text that wraps at no width at all would make the window very tall.
+        .frame(minWidth: Size.rowTitle)
         .padding(Spacing.lg)
         .background {
             RoundedRectangle(cornerRadius: Radius.lg)
@@ -96,9 +98,4 @@ struct ReviewNoticeBanner: View {
         default: "Retry"
         }
     }
-}
-
-private extension String {
-    /// Keeps `owner/repo#1` on one line.
-    var codeSafe: String { replacingOccurrences(of: "-", with: "\u{2011}") }
 }

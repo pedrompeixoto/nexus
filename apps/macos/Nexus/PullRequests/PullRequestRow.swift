@@ -81,6 +81,7 @@ struct PullRequestRow: View {
                 .frame(width: Size.iconSm, height: Size.iconSm)
         }
         .buttonStyle(.nexus(.plain, compact: true))
+        .listButton { onReview(action) }
         .focusable(false)
         .fixedSize()
         .help(action.shortcut.map { "\(title) (\($0))" } ?? title)

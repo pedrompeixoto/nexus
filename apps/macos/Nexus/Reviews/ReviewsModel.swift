@@ -296,7 +296,13 @@ final class ReviewsModel {
         review.status = .failed(problem)
         review.finishedAt = now()
         update(review)
-        notice = Notice(reviewID: review.id, repository: review.target.repository, number: review.target.number, problem: problem)
+        showProblem(of: review.id)
+    }
+
+    /// Says again why a review failed.
+    func showProblem(of id: PullRequest.ID) {
+        guard let review = reviews[id], let problem = review.problem else { return }
+        notice = Notice(reviewID: id, repository: review.target.repository, number: review.target.number, problem: problem)
     }
 
     private func update(_ review: Review) {

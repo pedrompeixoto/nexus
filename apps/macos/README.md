@@ -99,6 +99,7 @@ every worktree shares.
 | `Nexus/DesignSystem/` | The Swift tokens and the design system's components |
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
+| `Nexus/Reviews/` | Local pull request reviews with Claude Code: the worktree, the restricted `claude` command and their state |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
 | `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
@@ -225,6 +226,38 @@ account is `gh`'s active one (`gh config get user`). Nexus checks it on each
 load and when it becomes the active app, and drops the old account's rows if it
 changed. With `GH_TOKEN` or `GITHUB_TOKEN` set, it can't tell the account and
 saves nothing.
+
+## Local reviews
+
+r reviews the selected pull request with Claude Code on this Mac, t opens the
+finished review's session in Terminal, and x stops or removes it. The row's
+button, its context menu and the command palette do the same. The first review
+of a repo asks for its local clone, and Nexus remembers the folder.
+
+1. Nexus fetches the pull request's latest commit (`refs/pull/<number>/head`)
+   into your clone and adds a separate worktree for it. Your branch, index and
+   changes aren't touched.
+2. It runs `claude -p` there, with the review skill or command from your
+   clone's `.claude/` if there is one, otherwise `/code-review`. The pull
+   request's own copy of the skill isn't used, since it could change what the
+   review does.
+3. The session, its output and the worktree stay in
+   `~/Library/Application Support/Nexus/Reviews/` until you remove the review.
+   Nothing goes to GitHub.
+
+The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
+
+- `--restricted` makes Claude Code ignore the hooks and settings in the pull
+  request, and your own allow rules.
+- Manual permission mode and `--permission-prompts none` deny everything that
+  isn't read-only. Bypassing permission checks is turned off.
+- Deny rules block edits, `git push`, `gh api` and the `gh` commands that
+  comment, approve or merge, and Git's push URL is rewritten to one that can't
+  connect. These also hold when you open the session in Terminal.
+
+If Nexus quits during a review, the review stops and can be retried. A review of
+a pull request that left the list, such as a merged one, can still be opened or
+removed from the command palette.
 
 ## GitHub sign-in
 

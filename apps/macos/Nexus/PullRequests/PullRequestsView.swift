@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PullRequestsView: View {
     let model: PullRequestsModel
+    let reviews: ReviewsModel
 
     @Environment(\.paletteRegistry) private var palette
     @FocusState private var listFocused: Bool
@@ -13,11 +14,20 @@ struct PullRequestsView: View {
     @State private var keys = ListKeys()
     @State private var copiedLink = false
     @State private var showsFilters = false
+    @State private var confirmation: Confirmation?
     @State private var scrollPosition = ScrollPosition()
     @State private var place: ScrollPlace
 
-    init(model: PullRequestsModel) {
+    /// Before a finished review goes, since that can't be undone.
+    private struct Confirmation {
+        let title: String
+        let button: String
+        let confirm: () -> Void
+    }
+
+    init(model: PullRequestsModel, reviews: ReviewsModel) {
         self.model = model
+        self.reviews = reviews
         _place = State(initialValue: ScrollPlace(returningTo: model.place))
     }
 
@@ -49,10 +59,64 @@ struct PullRequestsView: View {
                 isSearching: model.query.isActive, focus: { searchFocused = true }, clear: { model.search(for: "") }
             ) + PullRequestPalette.filterActions(
                 model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
-            )
+            ) + reviewActions
         })
+        .confirmationDialog(
+            confirmation?.title ?? "",
+            isPresented: Binding { confirmation != nil } set: { if !$0 { confirmation = nil } },
+            presenting: confirmation
+        ) { confirmation in
+            Button(confirmation.button, role: .destructive, action: confirmation.confirm)
+        } message: { _ in
+            Text("This deletes the finished review and its worktree. Your clone isn't touched.")
+        }
         .onChange(of: showsFilters) { _, shows in
             if !shows { focusContent() }
+        }
+    }
+
+    private var reviewActions: [PaletteEntry] {
+        let selected = model.selectedPullRequest
+        let listed = Set(model.loadedRows.map(\.id))
+        return ReviewPalette.actions(selected: selected, review: selected.flatMap { reviews[$0.id] }) { action in
+            selected.map { review($0, action) }
+        } + ReviewPalette.otherReviews(
+            reviews.reviews.values.filter { !listed.contains($0.id) && $0.id != selected?.id },
+            open: { reviews.openSession($0.id) },
+            remove: { review in
+                remove("\(review.target.repository)#\(review.target.number)", asks: ReviewAction.remove.asks(for: review)) {
+                    reviews.remove(review.id)
+                }
+            }
+        )
+    }
+
+    private func review(_ pr: PullRequest, _ action: ReviewAction) {
+        guard action.asks(for: reviews[pr.id]) else { return reviews.perform(action, on: pr) }
+        if action == .remove {
+            remove(pr.reference, asks: true) { reviews.perform(action, on: pr) }
+        } else {
+            confirmation = Confirmation(title: "Review \(pr.reference) again?", button: "Review Again") { reviews.perform(action, on: pr) }
+        }
+    }
+
+    private func remove(_ reference: String, asks: Bool, confirm: @escaping () -> Void) {
+        guard asks else { return confirm() }
+        confirmation = Confirmation(title: "Remove the review of \(reference)?", button: "Remove Review", confirm: confirm)
+    }
+
+    @ViewBuilder private var reviewNotice: some View {
+        if let notice = reviews.notice {
+            let pr = (model.loadedRows + model.rows).first { $0.id == notice.reviewID }
+            ReviewNoticeBanner(
+                notice: notice,
+                actions: pr == nil ? [] : ReviewAction.available(for: reviews[notice.reviewID]),
+                review: reviews[notice.reviewID],
+                perform: { action in pr.map { review($0, action) } },
+                dismiss: reviews.dismissNotice
+            )
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.top, Spacing.lg)
         }
     }
 
@@ -102,6 +166,7 @@ struct PullRequestsView: View {
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
                 }
+                reviewNotice
                 if let message = model.partialErrors.first {
                     PartialResultsNotice(message: message)
                         .padding(.horizontal, Spacing.xxl)
@@ -206,6 +271,11 @@ struct PullRequestsView: View {
                 open(pr)
             },
             onCopy: copyLink,
+            reviews: reviews.reviews,
+            onReview: { pr, action in
+                model.selection = pr.id
+                review(pr, action)
+            },
             onLoadPage: { loadPage(of: section) },
             onPageRowMoved: { old, new in
                 place.pageRowMoved(of: section, to: new)
@@ -256,6 +326,10 @@ struct PullRequestsView: View {
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         if handleSearchKey(press) == .handled { return .handled }
+        if let pr = model.selectedPullRequest, let action = ReviewAction.action(for: press.characters, review: reviews[pr.id]) {
+            review(pr, action)
+            return .handled
+        }
         // Then a button in the list has focus, and ↵ is for that.
         if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
@@ -431,6 +505,8 @@ private struct PullRequestSectionView: View {
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
+    let reviews: [PullRequest.ID: Review]
+    let onReview: (PullRequest, ReviewAction) -> Void
     let onLoadPage: () -> Void
     let onPageRowMoved: (_ old: CGRect, _ new: CGRect) -> Void
     let onRowsMoved: ([PullRequest], CGRect) -> Void
@@ -492,7 +568,9 @@ private struct PullRequestSectionView: View {
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },
-                        copy: { onCopy(pr) }
+                        copy: { onCopy(pr) },
+                        review: reviews[pr.id],
+                        onReview: { onReview(pr, $0) }
                     )
                 }
                 .id(pr.id)

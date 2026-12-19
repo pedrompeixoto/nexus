@@ -479,7 +479,7 @@ const SECTIONS = [
     ['radius', 'Radius'], ['size', 'Size'], ['opacity', 'Opacity']]],
   ['Components', [['button', 'Button'], ['text-field', 'Text field'], ['card-and-list-row', 'Card and list row'],
     ['badge', 'Badge'], ['code-block', 'Code block'], ['shortcut-hint', 'Shortcut hint']]],
-  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['search-field', 'Search'], ['filters', 'Filters'], ['settings', 'Settings']]],
+  ['Patterns', [['command-palette', 'Command palette'], ['paged-list', 'Paged list'], ['search-field', 'Search'], ['filters', 'Filters'], ['background-task', 'Background task on a row'], ['settings', 'Settings']]],
 ];
 const sectionHead = (id, title, spec = title) =>
   `<div class="section-head"><h2 class="headline" id="${id}-title">${title}</h2><span class="caption secondary-text">DESIGN.md › ${spec}</span></div>`;
@@ -701,6 +701,14 @@ function render() {
       <button class="btn secondary compact">CI: Failing or Pending ${icon('x')}</button>
       <button class="btn secondary compact">Draft: Ready ${icon('x')}</button>
       <button class="btn plain compact">Clear <span class="kbd">F</span></button>
+    </div></section>
+
+  <section id="background-task">${sectionHead('background-task', 'Background task on a row')}
+    <div class="card" style="padding: 0">
+      ${[['Add rate limiting to search', 'api#3', 'success', 'check', 'Review ready'], ['Refactor the session store', 'api#418', 'neutral', 'refresh', 'Reviewing'],
+        ['Fix a flaky checkout test', 'web#88', 'error', 'warning', 'Review failed']].map(([title, id, variant, image, label]) => `
+      <div class="row has-icon">${icon('pr')}<div class="text"><span>${title}</span><span class="caption secondary-text mono">${id}</span></div>
+        <div class="trailing"><span class="badge ${variant}">${icon(image)}${label}</span></div></div>`).join('')}
     </div></section>
 
   <section id="settings">${sectionHead('settings', 'Settings')}
