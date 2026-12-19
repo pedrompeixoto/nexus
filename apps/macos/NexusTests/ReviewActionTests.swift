@@ -40,7 +40,7 @@ import Testing
         let notice = ReviewsModel.Notice(reviewID: "p", repository: "acme/app", number: 1, problem: problem)
         let review = review(.failed(problem), hasSession: false)
         let banner = ReviewNoticeBanner(
-            notice: notice, actions: ReviewAction.available(for: review), review: review, perform: { _ in }, dismiss: {}
+            notice: notice, actions: ReviewAction.available(for: review), review: review, terminal: .terminal, perform: { _ in }, dismiss: {}
         )
         let height = NSHostingController(rootView: banner).sizeThatFits(in: .zero).height
         #expect(height < Size.windowHeight / 2)
@@ -72,19 +72,19 @@ import Testing
     @Test func paletteHasTheSelectedPullRequestsActionsWithTheirShortcuts() {
         let pr = ReviewFixtures.pullRequest
         var performed: [ReviewAction] = []
-        let entries = ReviewPalette.actions(selected: pr, review: review(.ready)) { performed.append($0) }
-        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Terminal", "Review Again", "Remove Review"])
+        let entries = ReviewPalette.actions(selected: pr, review: review(.ready), terminal: .ghostty) { performed.append($0) }
+        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Ghostty", "Review Again", "Remove Review"])
         #expect(entries.map(\.shortcut) == ["d", "t", "r", "x"])
         #expect(Set(entries.map(\.id)).count == entries.count)
         entries.first?.perform()
         #expect(performed == [.draftReplies])
-        #expect(ReviewPalette.actions(selected: nil, review: nil) { _ in }.isEmpty)
+        #expect(ReviewPalette.actions(selected: nil, review: nil, terminal: .terminal) { _ in }.isEmpty)
     }
 
     @Test func paletteStillReachesReviewsOfPullRequestsThatLeftTheList() {
-        let entries = ReviewPalette.otherReviews([review(.ready)], draftReplies: { _ in }, open: { _ in }, remove: { _ in })
-        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Terminal", "Remove Review"])
+        let entries = ReviewPalette.otherReviews([review(.ready)], terminal: .ghostty, draftReplies: { _ in }, open: { _ in }, remove: { _ in })
+        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Ghostty", "Remove Review"])
         #expect(entries.allSatisfy { $0.detail == "o/r#1" })
-        #expect(ReviewPalette.otherReviews([review(.reviewing)], draftReplies: { _ in }, open: { _ in }, remove: { _ in }).map(\.title) == ["Stop Review"])
+        #expect(ReviewPalette.otherReviews([review(.reviewing)], terminal: .terminal, draftReplies: { _ in }, open: { _ in }, remove: { _ in }).map(\.title) == ["Stop Review"])
     }
 }

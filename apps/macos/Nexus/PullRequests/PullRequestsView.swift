@@ -87,10 +87,11 @@ struct PullRequestsView: View {
     private var reviewActions: [PaletteEntry] {
         let selected = model.selectedPullRequest
         let listed = Set(model.loadedRows.map(\.id))
-        return ReviewPalette.actions(selected: selected, review: selected.flatMap { reviews[$0.id] }) { action in
+        return ReviewPalette.actions(selected: selected, review: selected.flatMap { reviews[$0.id] }, terminal: reviews.terminals.current) { action in
             selected.map { review($0, action) }
         } + ReviewPalette.otherReviews(
             reviews.reviews.values.filter { !listed.contains($0.id) && $0.id != selected?.id },
+            terminal: reviews.terminals.current,
             draftReplies: { showDraftReplies($0.id) },
             open: { reviews.openSession($0.id) },
             remove: { review in
@@ -104,7 +105,10 @@ struct PullRequestsView: View {
     private var babysitActions: [PaletteEntry] {
         let selected = model.selectedPullRequest.flatMap { canBabysit($0) ? $0 : nil }
         let listed = Set(model.loadedRows.map(\.id))
-        return BabysitPalette.actions(selected: selected, state: selected.flatMap { babysitters.state(of: $0.id) }) { action in
+        return BabysitPalette.actions(
+            selected: selected, state: selected.flatMap { babysitters.state(of: $0.id) },
+            terminal: selected.map { babysitters.terminal(of: $0.id) } ?? .terminal
+        ) { action in
             selected.map { babysit($0, action) }
         } + BabysitPalette.others(babysitters.babysitters.values.filter { !listed.contains($0.id) && $0.id != selected?.id }) { babysitter in
             stopBabysitting(babysitter.id, "\(babysitter.target.repository)#\(babysitter.target.number)", .stop)
@@ -168,6 +172,7 @@ struct PullRequestsView: View {
                 notice: notice,
                 actions: pr == nil ? [] : ReviewAction.available(for: reviews[notice.reviewID]),
                 review: reviews[notice.reviewID],
+                terminal: reviews.terminals.current,
                 perform: { action in pr.map { review($0, action) } },
                 dismiss: reviews.dismissNotice
             )
@@ -331,6 +336,7 @@ struct PullRequestsView: View {
             },
             onCopy: copyLink,
             reviews: reviews.reviews,
+            reviewTerminal: reviews.terminals.current,
             onReview: { pr, action in
                 model.selection = pr.id
                 review(pr, action)
@@ -575,6 +581,7 @@ private struct PullRequestSectionView: View {
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
     let reviews: [PullRequest.ID: Review]
+    let reviewTerminal: TerminalApp
     let onReview: (PullRequest, ReviewAction) -> Void
     let babysitters: BabysitterModel
     let onBabysit: ((PullRequest, BabysitAction) -> Void)?
@@ -641,8 +648,10 @@ private struct PullRequestSectionView: View {
                         open: { onOpen(pr) },
                         copy: { onCopy(pr) },
                         review: reviews[pr.id],
+                        reviewTerminal: reviewTerminal,
                         onReview: { onReview(pr, $0) },
                         babysitter: babysitters.state(of: pr.id),
+                        babysitterTerminal: babysitters.terminal(of: pr.id),
                         onBabysit: onBabysit.map { onBabysit in { onBabysit(pr, $0) } }
                     )
                 }

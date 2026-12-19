@@ -15,7 +15,7 @@ nonisolated enum BabysitState: Equatable, Sendable {
 nonisolated enum BabysitAction: Hashable, Sendable {
     case start
     case startAgain
-    /// Brings Terminal, with the session, to the front.
+    /// Brings the terminal, with the session, to the front.
     case show
     case stop
     case chooseFolder
@@ -46,11 +46,12 @@ nonisolated enum BabysitAction: Hashable, Sendable {
     /// A proposal that waits for an answer is lost with the session.
     func asks(for state: BabysitState?) -> Bool { self == .stop && state == .needsMe }
 
-    var title: String {
+    /// `terminal` is the one the session is in.
+    func title(in terminal: TerminalApp) -> String {
         switch self {
         case .start: "Babysit with Claude"
         case .startAgain: "Babysit Again"
-        case .show: "Show Babysitter in Terminal"
+        case .show: "Show Babysitter in \(terminal.name)"
         case .stop: "Stop Babysitting"
         case .chooseFolder: "Choose Local Folder and Babysit…"
         case .remove: "Remove Babysitter"
@@ -79,12 +80,12 @@ nonisolated enum BabysitAction: Hashable, Sendable {
 
 enum BabysitPalette {
     static func actions(
-        selected: PullRequest?, state: BabysitState?, perform: @escaping (BabysitAction) -> Void
+        selected: PullRequest?, state: BabysitState?, terminal: TerminalApp, perform: @escaping (BabysitAction) -> Void
     ) -> [PaletteEntry] {
         guard let selected else { return [] }
         return BabysitAction.available(for: state).map { action in
             .action(
-                "pull-requests/babysit-\(action)", title: action.title, detail: selected.reference,
+                "pull-requests/babysit-\(action)", title: action.title(in: terminal), detail: selected.reference,
                 systemImage: action.systemImage, shortcut: action.shortcut
             ) { perform(action) }
         }
@@ -96,7 +97,7 @@ enum BabysitPalette {
         babysitters.sorted { $0.id < $1.id }.map { babysitter in
             let action: BabysitAction = babysitter.isRunning ? .stop : .remove
             return .action(
-                "babysitters/\(babysitter.id)/stop", title: action.title,
+                "babysitters/\(babysitter.id)/stop", title: action.title(in: babysitter.terminal ?? .terminal),
                 detail: "\(babysitter.target.repository)#\(babysitter.target.number)", systemImage: action.systemImage
             ) { stop(babysitter) }
         }

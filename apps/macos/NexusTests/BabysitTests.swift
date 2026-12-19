@@ -20,8 +20,8 @@ import Testing
         showing babysitters: [Babysitter] = [], sessionStatus: @escaping @MainActor (String) -> AgentStatus? = { _ in nil }
     ) -> BabysitterModel {
         BabysitterModel(
-            root: nil, clones: CloneFolders(store: MemoryStore()), loader: FakeActivity(), sessionStatus: sessionStatus, installHook: { "true" },
-            environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [], openTerminal: { _ in }, showTerminal: {},
+            root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake(), loader: FakeActivity(), sessionStatus: sessionStatus, installHook: { "true" },
+            environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [], openTerminal: { _, _ in }, showTerminal: { _ in },
             showing: babysitters
         )
     }
@@ -210,10 +210,10 @@ struct PullRequestActivityTests {
 
     @Test func paletteHasTheActionsAndReachesPullRequestsOutsideTheList() {
         let pr = ReviewFixtures.pullRequest
-        let entries = BabysitPalette.actions(selected: pr, state: .watching) { _ in }
-        #expect(entries.map(\.title) == ["Stop Babysitting", "Show Babysitter in Terminal"])
+        let entries = BabysitPalette.actions(selected: pr, state: .watching, terminal: .ghostty) { _ in }
+        #expect(entries.map(\.title) == ["Stop Babysitting", "Show Babysitter in Ghostty"])
         #expect(entries.map(\.shortcut) == ["B", "b"])
-        #expect(BabysitPalette.actions(selected: nil, state: nil) { _ in }.isEmpty)
+        #expect(BabysitPalette.actions(selected: nil, state: nil, terminal: .terminal) { _ in }.isEmpty)
         #expect(BabysitPalette.others([BabysitFixtures.babysitter(.watching, of: pr)]) { _ in }.map(\.title) == ["Stop Babysitting"])
     }
 }

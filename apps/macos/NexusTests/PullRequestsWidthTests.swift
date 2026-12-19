@@ -103,7 +103,7 @@ struct PullRequestsWidthTests {
         let loader = FakeLoader(mine: [makePullRequest("m0", updated: 10000)], involved: [makePullRequest("i0", updated: 10000)], pageSize: 25)
         let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        return minWidth(PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())), babysitters: BabysitFixtures.model()))
+        return minWidth(PullRequestsView(model: model, reviews: ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake()), babysitters: BabysitFixtures.model()))
     }
 
     /// Nil is a status that's still loading.

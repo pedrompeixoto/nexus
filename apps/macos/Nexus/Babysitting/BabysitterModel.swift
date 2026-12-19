@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Babysits pull requests: checks GitHub for failed checks and new comments,
-/// and hands them to a Claude Code session in Terminal, one per pull request,
+/// and hands them to a Claude Code session in a terminal, one per pull request,
 /// each in a worktree of its own. Nexus decides what's new, so nothing is
 /// raised twice; the session proposes, and asks before it publishes.
 @Observable
@@ -10,7 +10,7 @@ final class BabysitterModel {
     static let checkInterval: TimeInterval = 60
     /// How often it looks whether the sessions still run.
     static let tickInterval: Duration = .seconds(2)
-    /// How long Terminal gets to start a session.
+    /// How long the terminal gets to start a session.
     static let openTimeout: TimeInterval = 60
     /// A single failed check is often just the network, such as after sleep.
     static let failuresToShow = 2
@@ -30,14 +30,15 @@ final class BabysitterModel {
     /// Nil keeps the list in memory, for tests, which can also pass babysitters to show.
     @ObservationIgnored let root: URL?
     @ObservationIgnored private let clones: CloneFolders
+    @ObservationIgnored private let terminals: TerminalSettings
     @ObservationIgnored private let loader: any PullRequestActivityLoading
     @ObservationIgnored private let sessionStatus: @MainActor (_ sessionID: String) -> AgentStatus?
     @ObservationIgnored private let installHook: @MainActor () throws -> String
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let locator: ClaudeLocator
     @ObservationIgnored private let workspace: ReviewWorkspace
-    @ObservationIgnored private let openTerminal: @MainActor (URL) -> Void
-    @ObservationIgnored private let showTerminal: @MainActor () -> Void
+    @ObservationIgnored private let openTerminal: @MainActor (URL, TerminalApp) -> Void
+    @ObservationIgnored private let showTerminal: @MainActor (TerminalApp) -> Void
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var asking: Set<PullRequest.ID> = []
     @ObservationIgnored private var checking: Set<UUID> = []
@@ -50,18 +51,20 @@ final class BabysitterModel {
     init(
         root: URL?,
         clones: CloneFolders,
+        terminals: TerminalSettings,
         loader: any PullRequestActivityLoading = GitHubPullRequestActivity(),
         sessionStatus: @escaping @MainActor (_ sessionID: String) -> AgentStatus?,
         installHook: @escaping @MainActor () throws -> String = BabysitterModel.installHook,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fallbackDirectories: [String]? = nil,
-        openTerminal: @escaping @MainActor (URL) -> Void = TerminalScript.open,
-        showTerminal: @escaping @MainActor () -> Void = TerminalScript.showTerminal,
+        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { $1.open($0) },
+        showTerminal: @escaping @MainActor (TerminalApp) -> Void = { $0.show() },
         now: @escaping () -> Date = Date.init,
         showing babysitters: [Babysitter] = []
     ) {
         self.root = root
         self.clones = clones
+        self.terminals = terminals
         self.loader = loader
         self.sessionStatus = sessionStatus
         self.installHook = installHook
@@ -98,6 +101,9 @@ final class BabysitterModel {
             return .watching
         }
     }
+
+    /// The terminal its session is in, which may not be the one chosen now.
+    func terminal(of id: PullRequest.ID) -> TerminalApp { babysitters[id]?.terminal ?? .terminal }
 
     // MARK: - Actions
 
@@ -163,7 +169,7 @@ final class BabysitterModel {
         switch action {
         case .start, .startAgain: start(pr)
         case .stop, .remove: stop(pr.id)
-        case .show: showTerminal()
+        case .show: showTerminal(terminal(of: pr.id))
         case .chooseFolder: chooseFolder(for: pr)
         }
     }
@@ -197,16 +203,19 @@ final class BabysitterModel {
         for var babysitter in babysitters.values where babysitter.isRunning {
             guard let directory = directory(of: babysitter), let openedAt = babysitter.openedAt else { continue }
             if babysitter.process == nil {
-                if let process = Self.process(in: directory) {
+                // Read once: the session can write it at any time, so a second look may not agree with the first.
+                if let pid = Self.processID(in: directory) {
+                    guard let process = ProcessIdentity(pid: pid) else {
+                        // Too short to be seen running, such as when the folder wasn't trusted.
+                        fail(&babysitter, .sessionEnded)
+                        continue
+                    }
                     babysitter.process = process
                     babysitter.status = .watching
                     update(babysitter)
-                } else if FileManager.default.fileExists(atPath: directory.pid.path) {
-                    // Too short to be seen running, such as when the folder wasn't trusted.
-                    fail(&babysitter, .sessionEnded)
-                    continue
                 } else if now().timeIntervalSince(openedAt) > Self.openTimeout {
-                    fail(&babysitter, .couldNotStart("Terminal didn't start the session. Open Terminal to see if it's waiting for something, then try again."))
+                    let name = terminal(of: babysitter.id).name
+                    fail(&babysitter, .couldNotStart("\(name) didn't start the session. Open \(name) to see if it's waiting for something, then try again."))
                     continue
                 }
             } else if babysitter.process?.isRunning != true {
@@ -328,7 +337,7 @@ final class BabysitterModel {
         return FileManager.default.fileExists(atPath: directory.worktree.path)
     }
 
-    /// Opens the session in Terminal: the same one if it got to finish a turn.
+    /// Opens the session in the chosen terminal: the same one if it got to finish a turn.
     private func open(_ babysitter: Babysitter, claude: URL) {
         var babysitter = babysitter
         guard let directory = directory(of: babysitter), let publishing = babysitter.publishing else { return }
@@ -355,10 +364,12 @@ final class BabysitterModel {
         }
         babysitter.sessionID = sessionID
         babysitter.process = nil
+        let terminal = terminals.current
+        babysitter.terminal = terminal
         babysitter.openedAt = now()
         babysitter.status = .starting
         update(babysitter)
-        openTerminal(directory.script)
+        openTerminal(directory.script, terminal)
     }
 
     private func fail(_ babysitter: inout Babysitter, _ problem: ReviewProblem) {
@@ -388,18 +399,18 @@ final class BabysitterModel {
         let root = babysitter.root.map { URL(fileURLWithPath: $0, isDirectory: true) }
         track {
             await prepare?.value
-            // Terminal may not have started it yet, and then it shouldn't.
+            // The terminal may not have started it yet, and then it shouldn't.
             try? FileManager.default.removeItem(at: directory.script)
-            await (babysitter.process ?? Self.process(in: directory))?.stop(grace: ReviewsModel.stopGrace)
+            await (babysitter.process ?? Self.processID(in: directory).flatMap(ProcessIdentity.init(pid:)))?.stop(grace: ReviewsModel.stopGrace)
             await workspace.remove(worktree: directory.worktree, from: root)
             try? FileManager.default.removeItem(at: directory.url)
         }
     }
 
-    private static func process(in directory: BabysitDirectory) -> ProcessIdentity? {
+    /// Nil until the session starts.
+    private static func processID(in directory: BabysitDirectory) -> Int32? {
         (try? String(contentsOf: directory.pid, encoding: .utf8))
             .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .flatMap(ProcessIdentity.init(pid:))
     }
 
     private func track(_ work: @escaping () async -> Void) {
@@ -424,7 +435,7 @@ final class BabysitterModel {
         }
         return Dictionary(list.map { babysitter in
             var babysitter = babysitter
-            // Sessions go on in Terminal without Nexus, but one that wasn't opened yet can't.
+            // Sessions go on in their terminal without Nexus, but one that wasn't opened yet can't.
             if babysitter.isRunning, babysitter.openedAt == nil { babysitter.status = .failed(.interrupted) }
             return (babysitter.id, babysitter)
         }) { $1 }

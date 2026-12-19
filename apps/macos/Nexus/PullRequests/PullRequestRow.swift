@@ -10,9 +10,13 @@ struct PullRequestRow: View {
     let copy: () -> Void
     /// The local review, if there is one.
     var review: Review?
+    /// The terminal the review would open in.
+    var reviewTerminal = TerminalApp.terminal
     var onReview: (ReviewAction) -> Void = { _ in }
     /// The babysitter, if there is one.
     var babysitter: BabysitState?
+    /// The terminal the babysitter's session is in.
+    var babysitterTerminal = TerminalApp.terminal
     /// Nil where babysitting isn't on offer: only on the user's own pull requests.
     var onBabysit: ((BabysitAction) -> Void)?
 
@@ -54,12 +58,12 @@ struct PullRequestRow: View {
                 .keyboardShortcut("c", modifiers: [.command, .shift])
             Divider()
             ForEach(ReviewAction.available(for: review), id: \.self) { action in
-                Button(action.title(for: review)) { onReview(action) }
+                Button(action.title(for: review, in: reviewTerminal)) { onReview(action) }
             }
             if let onBabysit {
                 Divider()
                 ForEach(BabysitAction.available(for: babysitter), id: \.self) { action in
-                    Button(action.title) { onBabysit(action) }
+                    Button(action.title(in: babysitterTerminal)) { onBabysit(action) }
                 }
             }
         }
@@ -70,11 +74,11 @@ struct PullRequestRow: View {
                     let frame = geometry[place]
                     HStack(spacing: 0) {
                         if let onBabysit, let action = BabysitAction.available(for: babysitter).first {
-                            actionButton(action.title, action.systemImage, action.shortcut) { onBabysit(action) }
+                            actionButton(action.title(in: babysitterTerminal), action.systemImage, action.shortcut) { onBabysit(action) }
                                 .frame(width: Size.control)
                         }
                         if let action = ReviewAction.available(for: review).first {
-                            actionButton(action.title(for: review), action.systemImage(for: review), action.shortcut) { onReview(action) }
+                            actionButton(action.title(for: review, in: reviewTerminal), action.systemImage(for: review), action.shortcut) { onReview(action) }
                                 .frame(width: Size.control)
                         }
                     }

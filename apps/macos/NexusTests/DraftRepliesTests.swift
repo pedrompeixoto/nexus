@@ -68,7 +68,7 @@ final class FakeReviewComments: ReviewCommenting {
     static func reviews(_ findings: [ReviewFinding]) -> ReviewsModel {
         var review = ReviewFixtures.review(.ready)
         review.findings = findings
-        return ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), showing: [review])
+        return ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake(), showing: [review])
     }
 }
 

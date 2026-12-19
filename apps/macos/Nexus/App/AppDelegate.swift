@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let agentConnection = AgentConnection()
     let agentTelemetry = AgentTelemetry()
     let agentPreferences = AgentPreferences()
+    let terminals = TerminalSettings()
     private var watching: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
     private var babysitting: Task<Void, Never>?
@@ -30,9 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
         let clones = CloneFolders()
-        reviews = ReviewsModel(root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot, clones: clones, alerts: notifier)
+        reviews = ReviewsModel(root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot, clones: clones, terminals: terminals, alerts: notifier)
         babysitters = BabysitterModel(
-            root: NexusApp.isRunningTests ? nil : BabysitterModel.defaultRoot, clones: clones,
+            root: NexusApp.isRunningTests ? nil : BabysitterModel.defaultRoot, clones: clones, terminals: terminals,
             sessionStatus: { [agents] in agents.sessions[AgentSession.key(.claudeCode, $0)]?.status }
         )
         super.init()

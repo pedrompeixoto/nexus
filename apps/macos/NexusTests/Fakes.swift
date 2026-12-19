@@ -385,6 +385,13 @@ final class MemoryStore: SettingsStore, @unchecked Sendable {
     func set(_ value: Any?, forKey key: String) { values[key] = value }
 }
 
+extension TerminalSettings {
+    /// Doesn't depend on the Mac the tests run on.
+    static func fake(installed: [TerminalApp] = [.terminal], store: any SettingsStore = MemoryStore()) -> TerminalSettings {
+        TerminalSettings(store: store, isInstalled: installed.contains)
+    }
+}
+
 /// Keeps saved lists in memory, by account.
 final class FakePullRequestCache: PullRequestStoring {
     private let saved = Mutex<[String: PullRequestSnapshot]>([:])

@@ -59,7 +59,7 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
     case couldNotStart(String)
     case agentFailed(status: Int32, detail: String?)
     case interrupted
-    /// The session ended in Terminal, and the babysitter with it.
+    /// The session ended in its terminal, and the babysitter with it.
     case sessionEnded
 
     enum Fix: Equatable, Sendable {
@@ -101,10 +101,10 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
         case let .couldNotStart(detail):
             detail
         case let .agentFailed(status, detail):
-            [detail, "claude exited with status \(status). Open the session in Terminal to see what happened."]
+            [detail, "claude exited with status \(status). Open the session to see what happened."]
                 .compactMap { $0 }.joined(separator: " ")
         case .interrupted:
-            job == .review ? "Retry to review again, or open the session in Terminal to pick up where it stopped." : "Babysit again to start it."
+            job == .review ? "Retry to review again, or open the session to pick up where it stopped." : "Babysit again to start it."
         case .sessionEnded:
             "Nobody is watching the pull request now. Babysit again to go on where it stopped."
         }

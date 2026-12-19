@@ -87,12 +87,12 @@ struct DraftRepliesView: View {
             if model.review?.canOpenSession == true {
                 Button(action: model.openSession) {
                     HStack(spacing: Spacing.xs) {
-                        Label("Open in Terminal", systemImage: "terminal")
+                        Label("Open in \(model.terminal.name)", systemImage: "terminal")
                         ShortcutHint("t")
                     }
                 }
                 .buttonStyle(.nexus(.secondary))
-                .help("Open Review in Terminal (t)")
+                .help("Open Review in \(model.terminal.name) (t)")
                 .fixedSize()
             }
         }
@@ -267,7 +267,7 @@ struct DraftRepliesView: View {
             }
         }
         if model.review?.canOpenSession == true {
-            entries.append(.action("draft-replies/terminal", title: "Open Review in Terminal", detail: reference, systemImage: "terminal", shortcut: "t") {
+            entries.append(.action("draft-replies/terminal", title: "Open Review in \(model.terminal.name)", detail: reference, systemImage: "terminal", shortcut: "t") {
                 model.openSession()
             })
         }

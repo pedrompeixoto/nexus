@@ -3,7 +3,7 @@ import Foundation
 /// The Claude Code session that babysits a pull request, and what keeps it
 /// from publishing anything the user didn't approve.
 ///
-/// The session runs in Terminal, where Claude Code asks the user before it
+/// The session runs in a terminal, where Claude Code asks the user before it
 /// runs a command that isn't read-only. The exceptions are the ones in
 /// `allowedCommands`, and edits inside the worktree. Publishing always asks:
 /// ask rules win over allow rules, and Claude Code shows the exact command,

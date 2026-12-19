@@ -43,12 +43,13 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         (self == .startAgain || self == .remove) && review?.status == .ready
     }
 
-    func title(for review: Review?) -> String {
+    /// `terminal` is the one the session would open in.
+    func title(for review: Review?, in terminal: TerminalApp) -> String {
         switch self {
         case .start: review == nil ? "Review with Claude" : "Retry Review"
         case .startAgain: "Review Again"
         case .stop: "Stop Review"
-        case .openSession: "Open Review in Terminal"
+        case .openSession: "Open Review in \(terminal.name)"
         case .draftReplies: "Draft Replies"
         case .chooseFolder: "Choose Local Folder and Review…"
         case .remove: "Remove Review"
@@ -80,12 +81,12 @@ nonisolated enum ReviewAction: Hashable, Sendable {
 
 enum ReviewPalette {
     static func actions(
-        selected: PullRequest?, review: Review?, perform: @escaping (ReviewAction) -> Void
+        selected: PullRequest?, review: Review?, terminal: TerminalApp, perform: @escaping (ReviewAction) -> Void
     ) -> [PaletteEntry] {
         guard let selected else { return [] }
         return ReviewAction.available(for: review).map { action in
             .action(
-                "pull-requests/review-\(action)", title: action.title(for: review), detail: selected.reference,
+                "pull-requests/review-\(action)", title: action.title(for: review, in: terminal), detail: selected.reference,
                 systemImage: action.systemImage(for: review), shortcut: action.shortcut
             ) { perform(action) }
         }
@@ -94,7 +95,7 @@ enum ReviewPalette {
     /// Reviews of pull requests that left the list, such as merged ones. Only
     /// here can they still be opened or removed.
     static func otherReviews(
-        _ reviews: [Review], draftReplies: @escaping (Review) -> Void, open: @escaping (Review) -> Void,
+        _ reviews: [Review], terminal: TerminalApp, draftReplies: @escaping (Review) -> Void, open: @escaping (Review) -> Void,
         remove: @escaping (Review) -> Void
     ) -> [PaletteEntry] {
         reviews.sorted { $0.startedAt > $1.startedAt }.flatMap { review in
@@ -103,7 +104,7 @@ enum ReviewPalette {
                 .action("reviews/\(review.id)/draft-replies", title: "Draft Replies", detail: detail, systemImage: "text.bubble") { draftReplies(review) },
             ] : []
             let openEntry: [PaletteEntry] = review.canOpenSession ? [
-                .action("reviews/\(review.id)/open", title: "Open Review in Terminal", detail: detail, systemImage: "terminal") { open(review) },
+                .action("reviews/\(review.id)/open", title: "Open Review in \(terminal.name)", detail: detail, systemImage: "terminal") { open(review) },
             ] : []
             return draftEntry + openEntry + [
                 .action(

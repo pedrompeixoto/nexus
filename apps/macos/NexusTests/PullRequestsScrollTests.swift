@@ -60,7 +60,7 @@ struct PullRequestsScrollTests {
         let rows = makePullRequests("i", 3)
         // Without claude, a review fails at once.
         let reviews = ReviewsModel(
-            root: nil, clones: CloneFolders(store: MemoryStore()), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
+            root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake(), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
             showing: [ReviewFixtures.review(.ready, of: rows[1])]
         )
         let harness = try await Harness(FakeLoader(involved: rows, pageSize: 12), reviews: reviews)
@@ -639,7 +639,7 @@ private final class Harness {
     private var scrolling: (any NSObjectProtocol)?
 
     init(
-        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())),
+        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore()), terminals: .fake()),
         babysitters: BabysitterModel = BabysitFixtures.model()
     ) async throws {
         self.loader = loader

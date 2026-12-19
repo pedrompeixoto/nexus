@@ -22,6 +22,8 @@ final class ReviewsModel {
     private(set) var notice: Notice?
     /// Shared with the babysitters.
     let clones: CloneFolders
+    /// Shared with the babysitters.
+    let terminals: TerminalSettings
 
     /// Nil keeps everything in memory, for tests, which can also pass reviews to show.
     @ObservationIgnored let root: URL?
@@ -29,7 +31,7 @@ final class ReviewsModel {
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let locator: ClaudeLocator
     @ObservationIgnored private let workspace: ReviewWorkspace
-    @ObservationIgnored private let openTerminal: @MainActor (URL) -> Void
+    @ObservationIgnored private let openTerminal: @MainActor (URL, TerminalApp) -> Void
     @ObservationIgnored private let now: () -> Date
     /// Pull requests whose folder the user is choosing.
     @ObservationIgnored private var asking: Set<PullRequest.ID> = []
@@ -40,15 +42,17 @@ final class ReviewsModel {
     init(
         root: URL?,
         clones: CloneFolders,
+        terminals: TerminalSettings,
         alerts: (any AlertDelivering)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fallbackDirectories: [String]? = nil,
-        openTerminal: @escaping @MainActor (URL) -> Void = TerminalScript.open,
+        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { $1.open($0) },
         now: @escaping () -> Date = Date.init,
         showing reviews: [Review] = []
     ) {
         self.root = root
         self.clones = clones
+        self.terminals = terminals
         self.alerts = alerts
         self.environment = environment
         locator = ClaudeLocator(environment: environment, fallbackDirectories: fallbackDirectories)
@@ -133,7 +137,7 @@ final class ReviewsModel {
         notice = nil
     }
 
-    /// Opens the agent's session in Terminal, in the review's worktree and
+    /// Opens the agent's session in the chosen terminal, in the review's worktree and
     /// with the same restrictions.
     func openSession(_ id: PullRequest.ID) {
         guard let review = reviews[id], review.canOpenSession, let sessionID = review.sessionID,
@@ -162,7 +166,7 @@ final class ReviewsModel {
             )
             return
         }
-        openTerminal(script)
+        openTerminal(script, terminals.current)
     }
 
     /// Nexus is quitting: stops the agents, and keeps the worktrees, so the

@@ -11,6 +11,7 @@ import Testing
 struct ReviewsModelTests {
     private let fixture: GitFixture
     private let store = MemoryStore()
+    private let terminals = TerminalSettings.fake(installed: TerminalApp.supported)
     private let recorder = AlertRecorder()
     private let pr = PullRequest(
         id: "pr", number: 7, title: "Add b", url: URL(string: "https://github.com/acme/app/pull/7")!, repository: "acme/app",
@@ -313,7 +314,7 @@ struct ReviewsModelTests {
     @Test func openingTheSessionKeepsTheRestrictions() async throws {
         try installClaude()
         var opened: [URL] = []
-        let model = model(openTerminal: { opened.append($0) })
+        let model = model(openTerminal: { script, _ in opened.append(script) })
         model.start(pr)
         await model.settle()
         model.openSession("pr")
@@ -324,6 +325,18 @@ struct ReviewsModelTests {
         #expect(script.contains("'Bash(git push *)'"))
         #expect(script.contains(ReviewCommand.blockedPushScheme))
         #expect(script.contains("cd '\(try #require(review.worktree))'"))
+    }
+
+    @Test func theSessionOpensInTheTerminalChosenNow() async throws {
+        try installClaude()
+        var opened: [TerminalApp] = []
+        let model = model(openTerminal: { opened.append($1) })
+        model.start(pr)
+        await model.settle()
+        model.openSession("pr")
+        terminals.current = .ghostty
+        model.openSession("pr")
+        #expect(opened == [.terminal, .ghostty])
     }
 
     @Test func reviewsAreKeptBetweenLaunches() async throws {
@@ -356,21 +369,21 @@ struct ReviewsModelTests {
     // MARK: - Helpers
 
     private func model(
-        openTerminal: @escaping @MainActor (URL) -> Void = { _ in }
+        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { _, _ in }
     ) -> ReviewsModel {
         model(folder: clone, openTerminal: openTerminal)
     }
 
     private func model(
         folder: URL?,
-        openTerminal: @escaping @MainActor (URL) -> Void = { _ in },
+        openTerminal: @escaping @MainActor (URL, TerminalApp) -> Void = { _, _ in },
         choose: @escaping @MainActor (String) -> URL? = { _ in nil }
     ) -> ReviewsModel {
         if let folder {
             store.set(try? JSONEncoder().encode(["acme/app": folder.path]), forKey: CloneFolders.key)
         }
         return ReviewsModel(
-            root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }), alerts: recorder,
+            root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }), terminals: terminals, alerts: recorder,
             environment: environment, fallbackDirectories: [], openTerminal: openTerminal
         )
     }
