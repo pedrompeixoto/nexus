@@ -242,6 +242,7 @@ these sizes with it instead of fixing them.
 | --- | --- | --- |
 | `size.control` | 28 | Height of buttons and text fields. |
 | `size.row` | 32 | Minimum height of a list row. |
+| `size.row-title` | 240 | Narrowest a list row's title gets. When the row's badges don't fit beside it, they show only their icons. |
 | `size.badge` | 18 | Height of a badge and a shortcut hint. |
 | `size.icon` | 16 | Inline icons in buttons, rows and text fields. |
 | `size.icon-sm` | 12 | Icons in badges and other elements of `size.badge` height. |
@@ -312,6 +313,9 @@ shortcut, such as "Appearance: Dark (t)". Prefer a labeled button whenever
 there's room.
 
 Write labels as verbs that say what happens: "Create issue", not "OK".
+Never truncate a button's label. When a header or toolbar runs out of room,
+move its other text to a second line, such as a status under the screen's
+title, and keep the button whole.
 
 ### Text field
 
@@ -377,7 +381,10 @@ Lists are keyboard-driven: ↑ ↓ or k j move the selection, gg and G jump to
 the first and last item, ↵ or l opens, and the row actions have shortcuts. Sidebar lists have no dividers. Truncate long titles
 at the end with an ellipsis. Don't wrap them. When a subtitle of several parts
 doesn't fit, shorten a path to its last part, then leave out the least
-useful part, before truncating any of them.
+useful part, before truncating any of them. A title gets at least
+`size.row-title`, or all of its own width if that's less: when the trailing
+badges don't fit beside that, they show [only their icons](#badge), all of
+them together. The row keeps its height either way.
 
 ### Badge
 
@@ -409,6 +416,11 @@ the status, such as "CI", and its accessible name says it's loading, such as
 
 Badges show status or counts. They aren't buttons. Keep labels to one or two
 words, such as "Done" or "In review".
+
+**Icon only**, for a [list row](#list-row) too narrow for its badges' labels:
+the same badge without its label, so `size.icon-sm` wide plus its padding.
+Only a badge with an icon can drop its label. Give it the label as its
+accessible name and tooltip.
 
 ### Code block
 
@@ -503,9 +515,9 @@ whole list can take more than a second to load.
   screen in place, as when a page row above them shrinks again or goes.
 - Only lay out the rows near the view, so a long list loads a page as fast
   as a short one.
-- Keep the list, and so the window, at least as wide as a row with the
-  widest trailing content it can have, so a row that loads later fits its
-  card.
+- Keep the list, and so the window, at least as wide as a row with a
+  `size.row-title` title and the widest icon-only badges it can have, so a
+  row that loads later fits its card with a readable title.
 - Never show a total that's known to be wrong.
 - Don't make rows wait for their slowest part. Load a status that takes longer
   than its row separately, with a [placeholder badge](#badge) until it arrives.

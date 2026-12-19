@@ -55,8 +55,26 @@ struct Badge: View {
     var accessibilityLabel: String?
 
     var spokenLabel: String { accessibilityLabel ?? label }
+    /// Drops the label, for a row too narrow for it. Only a badge with an
+    /// icon drops it; the label is then its accessible name and tooltip.
+    var iconOnly = false
+
+    private var isIconOnly: Bool { iconOnly && systemImage != nil }
 
     var body: some View {
+        if isIconOnly {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(spokenLabel))
+                .help(spokenLabel)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(spokenLabel, isEnabled: accessibilityLabel != nil)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: Spacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
@@ -65,10 +83,12 @@ struct Badge: View {
                     .frame(width: Size.iconSm, height: Size.iconSm)
                     .accessibilityHidden(true)
             }
-            Text(label)
-                .textStyle(monospaced ? .code : .caption, weight: .semibold)
-                .lineLimit(1)
-                .fixedSize()
+            if !isIconOnly {
+                Text(label)
+                    .textStyle(monospaced ? .code : .caption, weight: .semibold)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
         .foregroundStyle(labelColor)
         .padding(.horizontal, Spacing.sm)
@@ -78,8 +98,6 @@ struct Badge: View {
                 .fill(fill)
                 .strokeBorder(variant == .placeholder ? Color.border : .clear, lineWidth: Size.border)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(spokenLabel, isEnabled: accessibilityLabel != nil)
     }
 
     private var labelColor: Color {

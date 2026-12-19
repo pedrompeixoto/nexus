@@ -338,6 +338,61 @@ struct PullRequestsScrollTests {
         try await harness.wait { harness.offset < 150 }
     }
 
+    @Test func movingOneRowAtATimeShowsTheWholeSelectedRow() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 22), pageSize: 25)
+        let harness = try await Harness(loader)
+        for (key, keyCode) in [("j", UInt16(38)), ("k", 40)] {
+            for _ in 0 ..< 24 {
+                harness.press(key, keyCode: keyCode)
+                try await harness.waitForNothingMore()
+                try harness.expectWholeSelectedRow("after \(key)")
+            }
+        }
+    }
+
+    /// The burst starts the next page, which takes a while.
+    @Test(arguments: [1, 2] as [CGFloat], 5 ... 16)
+    func aBurstOfMovesShowsTheWholeSelectedRow(displayScale: CGFloat, presses: Int) async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 60), pageSize: 14)
+        let harness = try await Harness(loader, displayScale: displayScale)
+        loader.hold(.involved)
+        for _ in 0 ..< presses { harness.press("j", keyCode: 38) }
+        try await harness.waitForNothingMore()
+        try harness.expectWholeSelectedRow("while the page loads")
+
+        loader.release(.involved)
+        try await harness.waitForNothingMore()
+        try harness.expectWholeSelectedRow("after the page")
+    }
+
+    /// The same place as the last move scrolled to, after scrolling away.
+    @Test func movingBringsBackARowThatWasScrolledAway() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 22), pageSize: 25)
+        let harness = try await Harness(loader)
+        for _ in 0 ..< 12 { harness.press("j", keyCode: 38) }
+        try await harness.waitForNothingMore()
+        for (away, key, keyCode) in [(CGFloat(0), "j", UInt16(38)), (898, "k", 40), (0, "j", 38)] {
+            harness.scroll(to: away)
+            try await harness.waitForNothingMore()
+            harness.press(key, keyCode: keyCode)
+            try await harness.waitForNothingMore()
+            try harness.expectWholeSelectedRow("after \(key) from \(away)")
+        }
+    }
+
+    @Test func bothEndsShowTheWholeSelectedRow() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 3), involved: makePullRequests("i", 150), pageSize: 50)
+        let harness = try await Harness(loader)
+        for _ in 0 ..< 4 {
+            harness.press("G", keyCode: 5)
+            try await harness.waitForNothingMore()
+            try harness.expectWholeSelectedRow("after G")
+        }
+        for _ in 0 ..< 2 { harness.press("g", keyCode: 5) }
+        try await harness.waitForNothingMore()
+        try harness.expectWholeSelectedRow("after gg")
+    }
+
     @Test func refreshKeepsTheRowsInPlace() async throws {
         let all = makePullRequests("i", 30)
         let loader = FakeLoader(involved: all, pageSize: 12)
@@ -546,6 +601,30 @@ private final class Harness {
             Rows \(inPlace ? "in place" : after.movement(since: before, below: top)), offset \(before.offset) to \(after.offset) \
             by way of \(offsets), display scale \(after.scale)
             """, sourceLocation: sourceLocation)
+    }
+
+    /// The selected row has a focus ring around it. Both its top and bottom
+    /// edges have to be on screen, in full.
+    func expectWholeSelectedRow(_ when: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let view = try #require(scrollView?.contentView)
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        let scale = CGFloat(image.pixelsHigh) / view.bounds.height
+        // In the middle of the row, only the ring is purple, whatever the
+        // display's color profile makes of it.
+        let column = image.pixelsWide / 2
+        let ring = (0 ..< image.pixelsHigh).filter { y in
+            guard let color = image.colorAt(x: column, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return color.blueComponent - color.greenComponent > 0.2
+        }
+        let thickness = Int(2 * Size.focusRing * scale)
+        // The card's border covers the outer line of its last row's ring.
+        let border = Int(Size.border * scale)
+        #expect(
+            (thickness - border ... thickness).contains(ring.count) && CGFloat((ring.last ?? 0) - (ring.first ?? 0)) > Size.row * scale,
+            "\(model.selection ?? "none") \(when): ring at \(ring) of \(image.pixelsHigh), offset \(offset)",
+            sourceLocation: sourceLocation
+        )
     }
 
     /// Waits until no page has been asked for, and nothing has moved, in 10 checks in a row.

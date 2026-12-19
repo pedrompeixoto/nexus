@@ -41,49 +41,14 @@ struct PullRequestsView: View {
     }
 
     private var header: some View {
-        HStack(spacing: Spacing.md) {
-            Text("Pull requests")
-                .textStyle(.title)
-                .foregroundStyle(Color.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if model.isRefreshing, model.hasLoaded {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Refreshing")
-            }
-            Spacer(minLength: Spacing.md)
-            status
-            Button(action: refresh) {
-                HStack(spacing: Spacing.xs) {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                    ShortcutHint("⌘R")
-                }
-            }
-            .buttonStyle(.nexus(.secondary))
-            .disabled(model.isRefreshing)
-            .help("Refresh (⌘R)")
-        }
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, Spacing.lg)
-    }
-
-    @ViewBuilder private var status: some View {
-        Group {
-            if copiedLink {
-                Text("Link copied")
-            } else if let lastUpdated = model.lastUpdated {
-                TimelineView(.everyMinute) { _ in
-                    if model.isShowingSaved {
-                        Text("Saved list, updated \(lastUpdated, format: .relative(presentation: .named))")
-                    } else {
-                        Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
-                    }
-                }
-                .help(lastUpdated.formatted(date: .abbreviated, time: .shortened))
-            }
-        }
-        .textStyle(.caption)
-        .foregroundStyle(Color.textSecondary)
+        PullRequestsHeader(
+            showsProgress: model.isRefreshing && model.hasLoaded,
+            canRefresh: !model.isRefreshing,
+            lastUpdated: model.lastUpdated,
+            isShowingSaved: model.isShowingSaved,
+            copiedLink: copiedLink,
+            refresh: refresh
+        )
     }
 
     @ViewBuilder private var content: some View {
@@ -248,16 +213,125 @@ struct PullRequestsView: View {
         }
         if let section = model.sectionToPrefetch { loadPage(of: section) }
         guard let selection = model.selection else { return }
-        // Below the last loaded row, show that more is loading, or why not.
-        if let section = PullRequestSection.allCases.first(where: { model[$0].needsPage && model[$0].rows.last?.id == selection }) {
-            proxy.scrollTo(pageRowID(of: section))
-        } else {
-            proxy.scrollTo(selection)
+        // Below the last loaded row, this also shows that more is loading, or why not.
+        switch place.show(selection, in: sections) {
+        case .inView: break
+        case let .scroll(offset): scrollPosition.scrollTo(y: offset)
+        case .unknown: proxy.scrollTo(selection)
         }
     }
 
     private func pageRowID(of section: PullRequestSection) -> PullRequestSectionView.PageRowID {
         PullRequestSectionView.PageRowID(section: section, start: model[section].list?.next)
+    }
+}
+
+/// The title, the status and Refresh on one line, or the status under the
+/// title when they don't fit, so Refresh is never cut off.
+struct PullRequestsHeader: View {
+    enum Form: CaseIterable {
+        case oneLine, stacked
+    }
+
+    let showsProgress: Bool
+    let canRefresh: Bool
+    let lastUpdated: Date?
+    let isShowingSaved: Bool
+    let copiedLink: Bool
+    let refresh: () -> Void
+    /// Nil for the first form that fits.
+    var form: Form?
+
+    var body: some View {
+        Group {
+            if let form {
+                content(form)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    content(.oneLine)
+                    content(.stacked)
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.xxl)
+        .padding(.vertical, Spacing.lg)
+    }
+
+    private func content(_ form: Form) -> some View {
+        HStack(spacing: Spacing.md) {
+            switch form {
+            case .oneLine:
+                title
+                Spacer(minLength: Spacing.md)
+                status(alignment: .trailing)
+            case .stacked:
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    status(alignment: .leading)
+                }
+                Spacer(minLength: Spacing.md)
+            }
+            refreshButton
+        }
+    }
+
+    /// The progress keeps its place while it's hidden, so the header doesn't
+    /// change form when a refresh starts.
+    private var title: some View {
+        HStack(spacing: Spacing.md) {
+            Text("Pull requests")
+                .textStyle(.title)
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            ZStack {
+                if showsProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Refreshing")
+                }
+            }
+            .frame(width: Size.icon, height: Size.icon)
+        }
+    }
+
+    /// As wide as its widest text, so the header doesn't change form when a
+    /// link is copied.
+    private func status(alignment: Alignment) -> some View {
+        ZStack(alignment: alignment) {
+            Text("Link copied")
+                .opacity(copiedLink ? 1 : 0)
+                .accessibilityHidden(!copiedLink)
+            if let lastUpdated {
+                TimelineView(.everyMinute) { _ in
+                    if isShowingSaved {
+                        Text("Saved list, updated \(lastUpdated, format: .relative(presentation: .named))")
+                    } else {
+                        Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    }
+                }
+                .help(lastUpdated.formatted(date: .abbreviated, time: .shortened))
+                .opacity(copiedLink ? 0 : 1)
+                .accessibilityHidden(copiedLink)
+            }
+        }
+        .textStyle(.caption)
+        .foregroundStyle(Color.textSecondary)
+        .lineLimit(1)
+    }
+
+    private var refreshButton: some View {
+        Button(action: refresh) {
+            HStack(spacing: Spacing.xs) {
+                Label("Refresh", systemImage: "arrow.clockwise")
+                ShortcutHint("⌘R")
+            }
+        }
+        .buttonStyle(.nexus(.secondary))
+        .disabled(!canRefresh)
+        .help("Refresh (⌘R)")
+        .fixedSize()
+        .layoutPriority(1)
     }
 }
 

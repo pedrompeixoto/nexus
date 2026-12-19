@@ -398,6 +398,23 @@ extension RenderSnapshots {
         }
     }
 
+    /// In the narrowest window, where long titles leave no room for the labels
+    /// of the widest badges.
+    @Test func renderNarrowPullRequests() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+            await model.refresh()
+            model.selection = Fixtures.selectedID
+            let list = NSHostingController(rootView: PullRequestsView(model: model))
+                .sizeThatFits(in: CGSize(width: 1, height: Self.windowSize.height)).width
+            let size = CGSize(width: (Size.sidebar + Size.border + list).rounded(.up), height: Self.windowSize.height)
+            let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)
+            try png.write(to: folder.appendingPathComponent("narrow-\(mode).png"))
+        }
+    }
+
     private static func failToken(_ error: GitHubError, _ model: PullRequestsModel, _ loader: FakeLoader) async {
         loader.failToken(with: error)
         await model.refresh()
