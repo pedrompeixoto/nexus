@@ -14,7 +14,7 @@ struct ReviewsModelTests {
     private let store = MemoryStore()
     private let pr = PullRequest(
         id: "pr", number: 7, title: "Add b", url: URL(string: "https://github.com/acme/app/pull/7")!, repository: "acme/app",
-        author: "someone", isDraft: false, review: .none, checks: .none, updatedAt: Date(timeIntervalSince1970: 1)
+        author: "someone", isDraft: false, updatedAt: Date(timeIntervalSince1970: 1)
     )
 
     private var reviewsRoot: URL { root.appendingPathComponent("reviews") }

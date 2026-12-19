@@ -226,6 +226,7 @@ enum AgentFixtures {
     static func shell(
         selection: SidebarItem = .agents,
         pullRequests: PullRequestsModel = PullRequestsModel(loader: FakeLoader()),
+        reviews: ReviewsModel = ReviewsModel(root: nil, store: MemoryStore()),
         dotfiles: DotfilesModel = RenderSnapshots.unconfiguredDotfiles(),
         agents: AgentsModel = model(),
         connection: AgentConnection? = nil,
@@ -234,6 +235,7 @@ enum AgentFixtures {
         AppShell(
             navigation: AppNavigation(selection: selection),
             pullRequests: pullRequests,
+            reviews: reviews,
             dotfiles: dotfiles,
             agents: agents,
             agentConnection: connection ?? (try! Self.connection(.connected)),

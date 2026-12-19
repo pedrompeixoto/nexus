@@ -237,7 +237,7 @@ private struct RetryButton: View {
     }
 }
 
-private struct CopyButton: View {
+struct CopyButton: View {
     let text: String
     let label: String
     let variant: NexusButtonStyle.Variant

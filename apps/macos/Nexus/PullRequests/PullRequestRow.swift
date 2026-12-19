@@ -8,6 +8,11 @@ struct PullRequestRow: View {
     let showsFocus: Bool
     let open: () -> Void
     let copy: () -> Void
+    /// The local review, if there is one.
+    var review: Review?
+    var onReview: (ReviewAction) -> Void = { _ in }
+
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: open) {
@@ -25,6 +30,9 @@ struct PullRequestRow: View {
                     .truncationMode(.tail)
                 subtitle
                 badges
+                Color.clear
+                    .frame(width: Size.control, height: Size.badge)
+                    .anchorPreference(key: ActionPlace.self, value: .bounds) { isHovered || isSelected ? $0 : nil }
             }
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.sm)
@@ -40,8 +48,43 @@ struct PullRequestRow: View {
             Button("Open in Browser", action: open)
             Button("Copy Link", action: copy)
                 .keyboardShortcut("c", modifiers: [.command, .shift])
+            Divider()
+            ForEach(ReviewAction.available(for: review), id: \.self) { action in
+                Button(action.title(for: review)) { onReview(action) }
+            }
         }
         .help(pullRequest.url.absoluteString)
+        .overlayPreferenceValue(ActionPlace.self) { place in
+            if let place, let action = ReviewAction.available(for: review).first {
+                GeometryReader { geometry in
+                    let frame = geometry[place]
+                    reviewButton(action)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    /// Where the row's action goes. It can't be inside the row's own button.
+    private struct ActionPlace: PreferenceKey {
+        static let defaultValue: Anchor<CGRect>? = nil
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+    }
+
+    private func reviewButton(_ action: ReviewAction) -> some View {
+        let title = action.title(for: review)
+        return Button { onReview(action) } label: {
+            Image(systemName: action.systemImage(for: review))
+                .resizable()
+                .scaledToFit()
+                .frame(width: Size.iconSm, height: Size.iconSm)
+        }
+        .buttonStyle(.nexus(.plain, compact: true))
+        .focusable(false)
+        .fixedSize()
+        .help(action.shortcut.map { "\(title) (\($0))" } ?? title)
+        .accessibilityLabel(title)
     }
 
     /// The widest version that fits: the repository's owner goes first, then the author.
@@ -87,6 +130,7 @@ struct PullRequestRow: View {
             pullRequest.isDraft ? "Draft" : nil,
             Self.reviewBadge(status).spokenLabel,
             Self.checksBadge(status).spokenLabel,
+            review.map { "Local review: \(Badge($0).spokenLabel)" },
             "updated \(updated)",
         ]
         .compactMap { $0 }
@@ -100,6 +144,10 @@ struct PullRequestRow: View {
             }
             Self.reviewBadge(status, iconOnly: iconOnly)
             Self.checksBadge(status, iconOnly: iconOnly)
+            if let review {
+                Badge(review, iconOnly: iconOnly)
+                    .help(review.problem?.title ?? "")
+            }
         }
     }
 
@@ -179,7 +227,9 @@ struct PullRequestRowsMinWidth: View {
                     PullRequestRow.checksBadge(nil, iconOnly: iconOnly)
                     ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
+                Badge.widestReviewBadges(iconOnly: iconOnly)
             }
+            Color.clear.frame(width: 0, height: 0)
         }
         .padding(.horizontal, Spacing.md)
         .frame(height: 0)
@@ -188,7 +238,8 @@ struct PullRequestRowsMinWidth: View {
     }
 }
 
-/// An icon, a title over a subtitle, and badges at the trailing edge.
+/// An icon, a title over a subtitle, badges at the trailing edge, and the
+/// row's action in the gap before them.
 ///
 /// Stacks would do, but they measure their children at several widths, and
 /// each stack around them multiplies that. With `ViewThatFits` in the subtitle,
@@ -242,6 +293,10 @@ struct PullRequestRowLayout: Layout {
             at: CGPoint(x: bounds.maxX, y: bounds.midY),
             anchor: .trailing,
             proposal: ProposedViewSize(width: placement.badgesWidth, height: nil)
+        )
+
+        subviews[4].place(
+            at: CGPoint(x: bounds.maxX - placement.badgesWidth - Self.badgesGap / 2, y: bounds.midY), anchor: .center, proposal: .unspecified
         )
 
         let x = bounds.minX + placement.textX

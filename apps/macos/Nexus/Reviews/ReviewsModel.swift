@@ -23,7 +23,7 @@ final class ReviewsModel {
     /// Each repository's clone, such as `owner/repo` → its top folder.
     private(set) var folders: [String: String]
 
-    /// Nil keeps everything in memory, for previews and tests of the views.
+    /// Nil keeps everything in memory, for tests, which can also pass reviews to show.
     @ObservationIgnored let root: URL?
     @ObservationIgnored private let store: any SettingsStore
     @ObservationIgnored private let environment: [String: String]
@@ -45,7 +45,8 @@ final class ReviewsModel {
         fallbackDirectories: [String]? = nil,
         chooseFolder: @escaping @MainActor (_ repository: String, _ start: URL?) async -> URL? = ReviewsModel.chooseFolderWithPanel,
         openTerminal: @escaping @MainActor (URL) -> Void = ReviewsModel.openInTerminal,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        showing reviews: [Review] = []
     ) {
         self.root = root
         self.store = store
@@ -59,7 +60,7 @@ final class ReviewsModel {
         self.now = now
         folders = store.data(forKey: Self.foldersKey)
             .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
-        reviews = loadReviews()
+        self.reviews = loadReviews().merging(reviews.map { ($0.id, $0) }) { $1 }
     }
 
     static var defaultRoot: URL { AgentPaths.folder.appendingPathComponent("Reviews", isDirectory: true) }
@@ -118,6 +119,15 @@ final class ReviewsModel {
         if notice?.reviewID == id { notice = nil }
         save()
         discard(review)
+    }
+
+    func perform(_ action: ReviewAction, on pr: PullRequest) {
+        switch action {
+        case .start, .startAgain: start(pr)
+        case .stop, .remove: remove(pr.id)
+        case .openSession: openSession(pr.id)
+        case .chooseFolder: chooseFolder(for: pr)
+        }
     }
 
     func dismissNotice() {
