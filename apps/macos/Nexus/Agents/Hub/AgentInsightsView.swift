@@ -32,6 +32,7 @@ private struct AgentInsightsView: View {
                 BarList(title: "Tools", lines: insights.tools, fold: BarFold(isOpen: $showsMCP, shortcut: AgentsScreen.mcpShortcut), value: Self.calls)
                 BarList(title: "Tokens by model", lines: insights.models) { "\(AgentFormat.tokens(Int($0.value))) · \(AgentFormat.cost($0.cost))" }
                 BarList(title: "Cost by agent", lines: insights.agents) { AgentFormat.cost($0.value) }
+                BarList(title: "Cost by skill", lines: insights.skills) { "\(AgentFormat.cost($0.value)) · \(AgentFormat.tokens($0.tokens)) tokens" }
                 slowest
             }
             .padding(Spacing.lg)

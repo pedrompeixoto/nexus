@@ -72,6 +72,8 @@ nonisolated struct TelemetryEvent: Identifiable, Equatable, Sendable {
 
     var promptID: String? { text("prompt.id") }
     var model: String? { text("model") }
+    /// The skill a model call worked on. A subagent that a skill started has it too.
+    var skill: String? { text("skill.name").flatMap { $0.isEmpty ? nil : $0 } }
     /// An MCP tool has its server's name too, such as `linear › get_issue`.
     var tool: String? { mcpTool.map { "\($0.server) › \($0.name)" } ?? text("tool_name") }
 

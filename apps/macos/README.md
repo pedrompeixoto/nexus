@@ -410,7 +410,8 @@ Next to the cards are four pages, on the keys 1 to 4:
   them. Click a step to see every detail. With nothing selected, it follows the
   working session that you asked last, until its turn ends.
 - **Raw events:** every event as it arrived. / searches all of its details.
-- **Insights:** cost, tokens, tools, models, agents and the slowest steps. MCP
+- **Insights:** cost, tokens, tools, models, agents, skills and the slowest
+  steps. A skill's cost includes the subagents it started. MCP
   calls are added up in one line of the tools. Click it or press m to see each
   server and its tools.
 
