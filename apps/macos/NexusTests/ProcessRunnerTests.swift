@@ -16,16 +16,20 @@ struct StreamingProcessRunnerTests {
         #expect(chunks.text == "/usr\nout\nerr\n")
     }
 
+    /// Looks at whether the child still runs rather than at the time taken,
+    /// which depends on how busy the machine is.
     @Test func doesNotWaitForABackgroundChildHoldingThePipe() async throws {
-        let start = ContinuousClock.now
+        let chunks = Chunks()
         let status = try await SystemProcessRunner().stream(
             URL(fileURLWithPath: "/bin/sh"),
-            arguments: ["-c", "sleep 5 & echo started"],
+            arguments: ["-c", "sleep 60 & echo $!"],
             environment: [:],
             currentDirectory: URL(fileURLWithPath: "/")
-        ) { _ in }
+        ) { chunks.append($0) }
         #expect(status == 0)
-        #expect(ContinuousClock.now - start < .seconds(4))
+        let child = try #require(pid_t(chunks.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        // Fails if the child is gone, so the runner waited for it.
+        #expect(kill(child, SIGKILL) == 0)
     }
 }
 
