@@ -120,7 +120,7 @@ struct PullRequestsScrollTests {
         let rows = makePullRequests("i", 3)
         // Without claude, a review fails at once.
         let reviews = ReviewsModel(
-            root: nil, store: MemoryStore(), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
+            root: nil, clones: CloneFolders(store: MemoryStore()), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
             showing: [ReviewFixtures.review(.ready, of: rows[1])]
         )
         let harness = try await Harness(FakeLoader(involved: rows, pageSize: 12), reviews: reviews)
@@ -139,6 +139,39 @@ struct PullRequestsScrollTests {
         harness.press("x", keyCode: 7)
         try await harness.wait { harness.isAsking }
         #expect(reviews["i1"]?.status == .ready)
+    }
+
+    @Test func theKeyboardBabysitsOnlyMine() async throws {
+        let mine = makePullRequests("m", 2)
+        var asked: Set<String> = ["session"]
+        let babysitters = BabysitFixtures.model(showing: [BabysitFixtures.babysitter(.watching, of: mine[1])]) { asked.contains($0) ? .needsMe : nil }
+        let harness = try await Harness(FakeLoader(mine: mine, involved: makePullRequests("i", 1), pageSize: 12), babysitters: babysitters)
+        try await harness.waitForNothingMore()
+        // Without claude, it fails at once.
+        harness.press("b", keyCode: 11)
+        try await harness.wait { babysitters.notice?.problem == .claudeMissing }
+        #expect(babysitters.state(of: "m0") == .stopped(.claudeMissing))
+        try await harness.waitForNothingMore()
+        harness.press("B", keyCode: 11, modifiers: .shift)
+        try await harness.wait { babysitters.state(of: "m0") == nil }
+
+        // With something proposed, stopping asks.
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "m1" }
+        harness.press("B", keyCode: 11, modifiers: .shift)
+        try await harness.wait { harness.isAsking }
+        #expect(babysitters.state(of: "m1") == .needsMe)
+        asked = []
+    }
+
+    @Test func otherPeoplesPullRequestsCantBeBabysat() async throws {
+        let babysitters = BabysitFixtures.model()
+        let harness = try await Harness(FakeLoader(involved: makePullRequests("i", 2), pageSize: 12), babysitters: babysitters)
+        try await harness.waitForNothingMore()
+        harness.press("b", keyCode: 11)
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+        #expect(babysitters.babysitters.isEmpty)
     }
 
     @Test func aFailedPageWaitsForARetry() async throws {
@@ -566,13 +599,14 @@ private struct Screens: View {
 
     let model: PullRequestsModel
     let reviews: ReviewsModel
+    let babysitters: BabysitterModel
     let shown: Shown
 
     /// The window keeps its size, as the app's detail column does.
     var body: some View {
         Group {
             if shown.list {
-                PullRequestsView(model: model, reviews: reviews)
+                PullRequestsView(model: model, reviews: reviews, babysitters: babysitters)
             } else {
                 Text("Another screen")
             }
@@ -592,7 +626,8 @@ private final class Harness {
     private var scrolling: (any NSObjectProtocol)?
 
     init(
-        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, store: MemoryStore())
+        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, clones: CloneFolders(store: MemoryStore())),
+        babysitters: BabysitterModel = BabysitFixtures.model()
     ) async throws {
         self.loader = loader
         model = PullRequestsModel(loader: loader)
@@ -605,7 +640,7 @@ private final class Harness {
         )
         window.displayScale = displayScale
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Screens(model: model, reviews: reviews, shown: shown))
+        window.contentView = NSHostingView(rootView: Screens(model: model, reviews: reviews, babysitters: babysitters, shown: shown))
         window.makeKeyAndOrderFront(nil)
         try await wait { self.contentHeight > 0 }
         observeScrolling()

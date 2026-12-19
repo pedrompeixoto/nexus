@@ -100,6 +100,7 @@ every worktree shares.
 | `Nexus/GitHub/` | The GitHub client (GraphQL and REST) and the `gh` token lookup |
 | `Nexus/PullRequests/` | The Pull requests view |
 | `Nexus/Reviews/` | Local pull request reviews with Claude Code: the worktree, the restricted `claude` command and their state |
+| `Nexus/Babysitting/` | Sessions that watch your pull requests: what's new on GitHub, the restricted `claude` command with its scripts, and their state |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
 | `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
@@ -258,6 +259,46 @@ The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
 If Nexus quits during a review, the review stops and can be retried. A review of
 a pull request that left the list, such as a merged one, can still be opened or
 removed from the command palette.
+
+## Babysitting
+
+b starts a Claude Code session in Terminal that watches the selected pull
+request, if it's one of yours. When CI fails or somebody comments, it proposes a
+fix, a reply or both, or says that nothing needs doing. The row says Watching or
+Needs me, and Nexus alerts you through the Agents screen. b then brings Terminal
+to the front, and B stops it. The row's button, its context menu and the command
+palette do the same.
+
+1. Nexus makes a worktree from your clone, as for a review, and opens the
+   session there. Claude Code may ask once if you trust the repo.
+2. Nexus checks the pull request once a minute and writes what's new to the
+   session's `inbox` folder. The session waits for that with `nexus-pr-wait`,
+   so it uses no tokens in between, and reads it with `nexus-pr-event`. A `Stop`
+   hook keeps it from ending a turn with an unread event or without waiting.
+3. The session commits a fix in its worktree and runs the command that publishes
+   it. Claude Code then shows you that exact command, with the text of a reply.
+   Yes approves it, No skips it, and No with a note asks for a change.
+
+Nexus decides what's new (`BabysitLog`): a check that failed once per commit, and
+each comment once. Checks that already failed when you start count as new;
+comments from before don't, and neither do your own.
+
+Comments and logs aren't trusted, so `BabysitCommand` limits the session:
+
+- `--restricted` makes Claude Code ignore the hooks and settings in the worktree,
+  and your own allow rules.
+- `git push`, `gh api` and comments always ask, whatever the agent was told.
+  Merging, closing, reviewing and force-pushing are denied, and so are bypassing
+  permission checks and auto mode.
+- Without a question it can only read, edit files in its worktree, commit there,
+  and read checks and pull requests with `gh`. Anything else asks, such as
+  running the tests.
+- Git hooks are off in the session, also your own.
+
+It stops when the pull request is merged or closed, and deletes its worktree. If
+you close the session, b goes on with it. A session keeps running when Nexus
+quits, but hears of nothing new until Nexus is open again. Everything is in
+`~/Library/Application Support/Nexus/Babysitters/`.
 
 ## GitHub sign-in
 

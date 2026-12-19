@@ -573,16 +573,19 @@ review of a pull request.
 
 | Part | Spec |
 | --- | --- |
-| State | A [badge](#badge) after the row's other badges: neutral while it runs, `color.success` when it's done and `color.error` when it failed, each with an icon and words, such as "Review ready" |
-| Action | The row action, with the most useful one for the state: start, stop, open the result, or fix the problem. Its tooltip has the name and the shortcut. The row's context menu and the [command palette](#command-palette) have all of them |
+| State | A [badge](#badge) after the row's other badges: neutral while it runs, `color.success` when it's done, `color.warning` when it needs the user and `color.error` when it failed, each with an icon and words, such as "Review ready" or "Needs me" |
+| Action | The row action, with the most useful one for the state: start, stop, open the result, or fix the problem. A row with two kinds of work, such as a review and a babysitter, has one button for each, side by side. Its tooltip has the name and the shortcut. The row's context menu and the [command palette](#command-palette) have all of them |
 | Problem | A card above the list with an icon in `color.error`, what happened and to which item, and what fixes it as the primary button. It can be dismissed, and the row keeps its failed badge |
 
 - Starting takes one action. Ask only for what can't be found out, such as a
   folder, and remember the answer.
 - It can always be stopped, and stopping cleans up what it made.
 - It goes on when the user switches screens or closes the window.
-- Ask before a finished result is deleted or replaced, since that can't be
-  undone.
+- Ask before a finished result, or a question the user hasn't answered, is
+  deleted or replaced, since that can't be undone.
+- When it needs the user, it says so on the row and with a notification. It
+  never publishes anything, such as a push or a comment, that the user didn't
+  approve, and it shows exactly what it will publish.
 
 ### Settings
 

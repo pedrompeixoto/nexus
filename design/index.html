@@ -706,6 +706,7 @@ function render() {
   <section id="background-task">${sectionHead('background-task', 'Background task on a row')}
     <div class="card" style="padding: 0">
       ${[['Add rate limiting to search', 'api#3', 'success', 'check', 'Review ready'], ['Refactor the session store', 'api#418', 'neutral', 'refresh', 'Reviewing'],
+        ['Keep carts between visits', 'web#91', 'warning', 'warning', 'Needs me'],
         ['Fix a flaky checkout test', 'web#88', 'error', 'warning', 'Review failed']].map(([title, id, variant, image, label]) => `
       <div class="row has-icon">${icon('pr')}<div class="text"><span>${title}</span><span class="caption secondary-text mono">${id}</span></div>
         <div class="trailing"><span class="badge ${variant}">${icon(image)}${label}</span></div></div>`).join('')}

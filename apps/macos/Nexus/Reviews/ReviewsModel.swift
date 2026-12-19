@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 
@@ -6,7 +5,6 @@ import Observation
 /// pull request, each in a worktree of its own made from the user's clone.
 @Observable
 final class ReviewsModel {
-    static let foldersKey = "reviewFolders"
     /// How long a stopped agent gets to exit before it's killed.
     static let stopGrace: Duration = .seconds(5)
 
@@ -20,16 +18,14 @@ final class ReviewsModel {
 
     private(set) var reviews: [String: Review] = [:]
     private(set) var notice: Notice?
-    /// Each repository's clone, such as `owner/repo` → its top folder.
-    private(set) var folders: [String: String]
+    /// Shared with the babysitters.
+    let clones: CloneFolders
 
     /// Nil keeps everything in memory, for tests, which can also pass reviews to show.
     @ObservationIgnored let root: URL?
-    @ObservationIgnored private let store: any SettingsStore
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let locator: ClaudeLocator
     @ObservationIgnored private let workspace: ReviewWorkspace
-    @ObservationIgnored private let chooseFolder: @MainActor (_ repository: String, _ start: URL?) async -> URL?
     @ObservationIgnored private let openTerminal: @MainActor (URL) -> Void
     @ObservationIgnored private let now: () -> Date
     /// Pull requests whose folder the user is choosing.
@@ -40,26 +36,22 @@ final class ReviewsModel {
 
     init(
         root: URL?,
-        store: any SettingsStore = UserDefaults.standard,
+        clones: CloneFolders,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fallbackDirectories: [String]? = nil,
-        chooseFolder: @escaping @MainActor (_ repository: String, _ start: URL?) async -> URL? = ReviewsModel.chooseFolderWithPanel,
-        openTerminal: @escaping @MainActor (URL) -> Void = ReviewsModel.openInTerminal,
+        openTerminal: @escaping @MainActor (URL) -> Void = TerminalScript.open,
         now: @escaping () -> Date = Date.init,
         showing reviews: [Review] = []
     ) {
         self.root = root
-        self.store = store
+        self.clones = clones
         self.environment = environment
         locator = ClaudeLocator(environment: environment, fallbackDirectories: fallbackDirectories)
         var gitEnvironment = environment
         gitEnvironment["GIT_TERMINAL_PROMPT"] = "0"
         workspace = ReviewWorkspace(environment: gitEnvironment)
-        self.chooseFolder = chooseFolder
         self.openTerminal = openTerminal
         self.now = now
-        folders = store.data(forKey: Self.foldersKey)
-            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         self.reviews = loadReviews().merging(reviews.map { ($0.id, $0) }) { $1 }
     }
 
@@ -85,7 +77,7 @@ final class ReviewsModel {
             fail(&review, .claudeMissing)
             return
         }
-        guard let path = folders[pr.repository] else {
+        guard let path = clones[pr.repository] else {
             // Keeps the old review if no folder is chosen.
             ask(for: review, claude: claude)
             return
@@ -152,8 +144,10 @@ final class ReviewsModel {
         let script = directory.appendingPathComponent("open-in-terminal.command")
         do {
             try writeSettings(to: command.settingsFile)
-            try terminalScript(command, worktree: worktree).write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            try TerminalScript(
+                arguments: [claude.path] + command.resumeArguments, folder: worktree,
+                environment: ReviewCommand.environment(environment, path: locator.path), base: environment
+            ).write(to: script)
         } catch {
             notice = Notice(
                 reviewID: id, repository: review.target.repository, number: review.target.number,
@@ -187,10 +181,9 @@ final class ReviewsModel {
 
     private func ask(for review: Review, claude: URL) {
         guard asking.insert(review.id).inserted else { return }
-        let start = folders.values.first.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         track {
             defer { self.asking.remove(review.id) }
-            guard let folder = await self.chooseFolder(review.target.repository, start) else { return }
+            guard let folder = await self.clones.choose(for: review.target.repository) else { return }
             if self.reviews[review.id]?.isRunning == true { return }
             if let existing = self.reviews[review.id] { self.discard(existing) }
             if self.notice?.reviewID == review.id { self.notice = nil }
@@ -225,10 +218,7 @@ final class ReviewsModel {
         guard isCurrent(review), let directory = directory(for: review.runID) ?? temporaryDirectory(for: review.runID) else {
             return root
         }
-        if remember {
-            folders[repository] = root.path
-            store.set(try? JSONEncoder().encode(folders), forKey: Self.foldersKey)
-        }
+        if remember { clones.remember(root, for: repository) }
         let worktree = directory.appendingPathComponent("worktree", isDirectory: true)
         review.root = root.path
         review.worktree = worktree.path
@@ -387,49 +377,10 @@ final class ReviewsModel {
         try ReviewCommand.settings.write(to: file, options: .atomic)
     }
 
-    private func terminalScript(_ command: ReviewCommand, worktree: String) -> String {
-        let agentEnvironment = ReviewCommand.environment(environment, path: locator.path)
-        let exports = agentEnvironment.keys.sorted()
-            .filter { agentEnvironment[$0] != environment[$0] }
-            .map { "export \($0)=\(Self.quoted(agentEnvironment[$0] ?? ""))" }
-        let unsets = environment.keys.sorted().filter { agentEnvironment[$0] == nil }.map { "unset \($0)" }
-        let arguments = ([command.claude.path] + command.resumeArguments).map(Self.quoted).joined(separator: " ")
-        return (["#!/bin/sh", "cd \(Self.quoted(worktree)) || exit 1"] + exports + unsets + ["exec \(arguments)", ""])
-            .joined(separator: "\n")
-    }
-
-    static func quoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
     private static func lastLine(of log: URL) -> String? {
         guard let text = try? String(contentsOf: log, encoding: .utf8) else { return nil }
         let line = text.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return line.map { String($0.trimmingCharacters(in: .whitespaces).prefix(300)) }
-    }
-
-    // MARK: - System
-
-    static func chooseFolderWithPanel(repository: String, start: URL?) async -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.message = "Choose your local clone of \(repository). Nexus remembers it for the next review."
-        panel.prompt = "Choose"
-        panel.directoryURL = start
-        let response = if let window = NSApp.keyWindow {
-            await panel.beginSheetModal(for: window)
-        } else {
-            panel.runModal()
-        }
-        return response == .OK ? panel.url : nil
-    }
-
-    static func openInTerminal(_ script: URL) {
-        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-        NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
     }
 }
 

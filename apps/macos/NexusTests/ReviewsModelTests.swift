@@ -83,7 +83,7 @@ struct ReviewsModelTests {
         #expect(try recorded("prompt", review) == "/repo:review 7")
         // The branch, index, changes and refs are as they were.
         #expect(try cloneState() == before)
-        #expect(model.folders == ["acme/app": clone.path])
+        #expect(model.clones.paths == ["acme/app": clone.path])
     }
 
     @Test func aPullRequestsHooksAndSkillsDontRun() async throws {
@@ -302,11 +302,11 @@ struct ReviewsModelTests {
         choose: @escaping @MainActor (String) -> URL? = { _ in nil }
     ) -> ReviewsModel {
         if let folder {
-            store.set(try? JSONEncoder().encode(["acme/app": folder.path]), forKey: ReviewsModel.foldersKey)
+            store.set(try? JSONEncoder().encode(["acme/app": folder.path]), forKey: CloneFolders.key)
         }
         return ReviewsModel(
-            root: reviewsRoot, store: store, environment: environment, fallbackDirectories: [],
-            chooseFolder: { repository, _ in choose(repository) }, openTerminal: openTerminal
+            root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }),
+            environment: environment, fallbackDirectories: [], openTerminal: openTerminal
         )
     }
 
