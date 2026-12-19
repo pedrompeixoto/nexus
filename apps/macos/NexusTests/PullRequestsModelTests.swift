@@ -287,6 +287,182 @@ struct PullRequestsModelTests {
         #expect(model.partialErrors.isEmpty)
     }
 
+    // MARK: Statuses
+
+    @Test func rowsShowBeforeTheirStatuses() async throws {
+        let approved = PullRequestStatus(review: .approved, checks: .failing)
+        let loader = FakeLoader(mine: makePullRequests("m", 1), involved: makePullRequests("i", 1), statuses: ["m0": approved])
+        loader.holdStatuses()
+        let model = PullRequestsModel(loader: loader)
+        let refresh = Task { await model.refresh() }
+        try await wait { model.rows.count == 2 }
+        #expect(model.statuses.isEmpty)
+
+        loader.releaseStatuses()
+        await refresh.value
+        #expect(model.statuses == ["m0": approved, "i0": FakeLoader.defaultStatus])
+    }
+
+    @Test func aPagesStatusesLoadAfterIt() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        await model.loadPage(of: .mine)
+        #expect(model.rows.count == 30)
+        #expect(model.rows.allSatisfy { model.status(of: $0) != nil })
+    }
+
+    @Test func aRefreshKeepsTheOldStatusUntilTheNewArrives() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        let failing = PullRequestStatus(review: .approved, checks: .failing)
+        loader.setStatus(failing, of: "m0")
+        loader.holdStatuses()
+        let refresh = Task { await model.refresh() }
+        try await wait { loader.statusRequests.count == 2 }
+        #expect(model.statuses["m0"] == FakeLoader.defaultStatus)
+
+        loader.releaseStatuses()
+        await refresh.value
+        #expect(model.statuses["m0"] == failing)
+    }
+
+    @Test func failedStatusesKeepTheRowsAndShowTheError() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        loader.failStatuses(with: offline)
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        #expect(ids(model, .mine) == ["m0"])
+        #expect(model.statuses.isEmpty)
+        #expect(model.statusError == offline)
+
+        loader.failStatuses(with: nil)
+        await model.refresh()
+        #expect(model.statusError == nil)
+        #expect(model.statuses.count == 1)
+    }
+
+    // MARK: Saved list
+
+    private func snapshot(_ prefix: String, savedAt: Date = Date(timeIntervalSince1970: 500)) -> PullRequestSnapshot {
+        let rows = makePullRequests(prefix, 2)
+        return PullRequestSnapshot(
+            savedAt: savedAt,
+            lists: [
+                .mine: PullRequestList(PullRequestPage(pullRequests: rows, matchCount: 2)),
+                .involved: PullRequestList(PullRequestPage(pullRequests: [], matchCount: 0)),
+            ],
+            statuses: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, FakeLoader.defaultStatus) })
+        )
+    }
+
+    @Test func theSavedListShowsOfflineWithItsAge() async {
+        let loader = FakeLoader()
+        loader.fail(.mine, with: offline)
+        loader.fail(.involved, with: offline)
+        let saved = snapshot("saved")
+        let model = PullRequestsModel(loader: loader, cache: FakePullRequestCache(["octocat": saved]))
+        await model.refresh()
+        #expect(ids(model, .mine) == ["saved0", "saved1"])
+        #expect(model.statuses == saved.statuses)
+        #expect(model.isShowingSaved)
+        #expect(model.lastUpdated == saved.savedAt)
+        #expect(model.error == offline)
+        #expect(model.selection == "saved0")
+    }
+
+    /// gh can hang on a keychain prompt.
+    @Test func theSavedListShowsBeforeTheToken() async throws {
+        let loader = FakeLoader(mine: makePullRequests("new", 1))
+        loader.holdToken()
+        let model = PullRequestsModel(loader: loader, cache: FakePullRequestCache(["octocat": snapshot("saved")]))
+        let refresh = Task { await model.refresh() }
+        try await wait { ids(model, .mine) == ["saved0", "saved1"] }
+
+        loader.releaseToken()
+        await refresh.value
+        #expect(ids(model, .mine) == ["new0"])
+        #expect(!model.isShowingSaved)
+    }
+
+    @Test func aRefreshSavesTheListForItsAccount() async throws {
+        let cache = FakePullRequestCache()
+        let loader = FakeLoader(mine: makePullRequests("m", 30), involved: makePullRequests("i", 1))
+        let now = Date(timeIntervalSince1970: 900)
+        let model = PullRequestsModel(loader: loader, cache: cache, now: { now })
+        await model.refresh()
+        await model.loadPage(of: .mine)
+        await model.refresh()
+
+        let saved = try #require(cache.snapshot(for: "octocat"))
+        #expect(saved.savedAt == now)
+        #expect(saved.lists[.mine]?.rows.count == PullRequestSnapshot.rowLimit)
+        #expect(saved.lists[.mine]?.next != nil)
+        #expect(saved.lists[.involved]?.rows.map(\.id) == ["i0"])
+        #expect(saved.statuses.count == PullRequestSnapshot.rowLimit + 1)
+    }
+
+    @Test func aFailedRefreshSavesNothing() async {
+        let cache = FakePullRequestCache()
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        loader.fail(.involved, with: offline)
+        await PullRequestsModel(loader: loader, cache: cache).refresh()
+        #expect(cache.snapshot(for: "octocat") == nil)
+    }
+
+    // MARK: Accounts
+
+    @Test func anotherAccountNeverShowsTheOldOnesRows() async throws {
+        let cache = FakePullRequestCache(["octocat": snapshot("octocats")])
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        let model = PullRequestsModel(loader: loader, cache: cache)
+        await model.refresh()
+        #expect(ids(model, .mine) == ["m0"])
+
+        loader.setLogin("hubot")
+        loader.fail(.mine, with: offline)
+        loader.fail(.involved, with: offline)
+        await model.refreshIfAccountChanged()
+        #expect(model.rows.isEmpty)
+        #expect(model.statuses.isEmpty)
+        #expect(model.selection == nil)
+        #expect(model.lastUpdated == nil)
+        #expect(!model.hasLoaded)
+        #expect(model.error == offline)
+    }
+
+    @Test func theSameAccountLoadsNothingAgain() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        let model = PullRequestsModel(loader: loader)
+        await model.refreshIfAccountChanged()
+        #expect(loader.requests.isEmpty)
+        await model.refresh()
+        let count = loader.requests.count
+        await model.refreshIfAccountChanged()
+        #expect(loader.requests.count == count)
+    }
+
+    @Test func aPageForAnotherAccountLoadsItsListInstead() async {
+        let loader = FakeLoader(mine: makePullRequests("m", 30))
+        let model = PullRequestsModel(loader: loader)
+        await model.refresh()
+        loader.setLogin("hubot")
+        loader.set(.mine, makePullRequests("new", 2))
+        await model.loadPage(of: .mine)
+        #expect(ids(model, .mine) == ["new0", "new1"])
+    }
+
+    @Test func anUnknownAccountSavesAndShowsNothing() async {
+        let cache = FakePullRequestCache(["octocat": snapshot("saved")])
+        let loader = FakeLoader(mine: makePullRequests("m", 1))
+        loader.setLogin(nil)
+        let model = PullRequestsModel(loader: loader, cache: cache)
+        await model.refresh()
+        #expect(ids(model, .mine) == ["m0"])
+        #expect(cache.snapshot(for: "octocat")?.lists[.mine]?.rows.map(\.id) == ["saved0", "saved1"])
+    }
+
     // MARK: Selection
 
     @Test func movesAndClampsTheSelection() async {

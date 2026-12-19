@@ -45,6 +45,7 @@ struct PullRequestsView: View {
             showsProgress: model.isRefreshing && model.hasLoaded,
             canRefresh: !model.isRefreshing,
             lastUpdated: model.lastUpdated,
+            isShowingSaved: model.isShowingSaved,
             copiedLink: copiedLink,
             refresh: refresh
         )
@@ -53,7 +54,7 @@ struct PullRequestsView: View {
     @ViewBuilder private var content: some View {
         if model.hasLoaded {
             VStack(spacing: 0) {
-                if let error = model.error {
+                if let error = model.error ?? model.statusError {
                     GitHubErrorBanner(error: error, retry: refresh)
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
@@ -132,6 +133,7 @@ struct PullRequestsView: View {
         PullRequestSectionView(
             section: section,
             state: model[section],
+            statuses: model.statuses,
             selection: model.selection,
             listHasFocus: listHasFocus,
             onOpen: { pr in
@@ -234,6 +236,7 @@ struct PullRequestsHeader: View {
     let showsProgress: Bool
     let canRefresh: Bool
     let lastUpdated: Date?
+    let isShowingSaved: Bool
     let copiedLink: Bool
     let refresh: () -> Void
     /// Nil for the first form that fits.
@@ -301,8 +304,13 @@ struct PullRequestsHeader: View {
                 .accessibilityHidden(!copiedLink)
             if let lastUpdated {
                 TimelineView(.everyMinute) { _ in
-                    Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    if isShowingSaved {
+                        Text("Saved list, updated \(lastUpdated, format: .relative(presentation: .named))")
+                    } else {
+                        Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+                    }
                 }
+                .help(lastUpdated.formatted(date: .abbreviated, time: .shortened))
                 .opacity(copiedLink ? 0 : 1)
                 .accessibilityHidden(copiedLink)
             }
@@ -339,6 +347,7 @@ private struct PullRequestSectionView: View {
 
     let section: PullRequestSection
     let state: PullRequestsModel.SectionState
+    let statuses: [PullRequest.ID: PullRequestStatus]
     let selection: PullRequest.ID?
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
@@ -396,6 +405,7 @@ private struct PullRequestSectionView: View {
                     divider.opacity(index > 0 ? 1 : 0)
                     PullRequestRow(
                         pullRequest: pr,
+                        status: statuses[pr.id],
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },

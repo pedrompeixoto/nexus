@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PullRequestRow: View {
     let pullRequest: PullRequest
+    /// Nil until it loads.
+    let status: PullRequestStatus?
     let isSelected: Bool
     let showsFocus: Bool
     let open: () -> Void
@@ -83,8 +85,8 @@ struct PullRequestRow: View {
             "\(pullRequest.repository) number \(pullRequest.number)",
             "by \(pullRequest.author)",
             pullRequest.isDraft ? "Draft" : nil,
-            reviewBadge.label,
-            checksBadge.label,
+            Self.reviewBadge(status).spokenLabel,
+            Self.checksBadge(status).spokenLabel,
             "updated \(updated)",
         ]
         .compactMap { $0 }
@@ -96,13 +98,23 @@ struct PullRequestRow: View {
             if pullRequest.isDraft {
                 Self.draftBadge(iconOnly: iconOnly)
             }
-            Self.badge(for: pullRequest.review, iconOnly: iconOnly)
-            Self.badge(for: pullRequest.checks, iconOnly: iconOnly)
+            Self.reviewBadge(status, iconOnly: iconOnly)
+            Self.checksBadge(status, iconOnly: iconOnly)
         }
     }
 
-    private var reviewBadge: Badge { Self.badge(for: pullRequest.review) }
-    private var checksBadge: Badge { Self.badge(for: pullRequest.checks) }
+    /// Until the status loads, a placeholder that never looks like "No reviews" or "No CI".
+    static func reviewBadge(_ status: PullRequestStatus?, iconOnly: Bool = false) -> Badge {
+        status.map { badge(for: $0.review, iconOnly: iconOnly) } ?? Badge(
+            label: "Review", variant: .placeholder, systemImage: "ellipsis", accessibilityLabel: "Review status loading", iconOnly: iconOnly
+        )
+    }
+
+    static func checksBadge(_ status: PullRequestStatus?, iconOnly: Bool = false) -> Badge {
+        status.map { badge(for: $0.checks, iconOnly: iconOnly) } ?? Badge(
+            label: "CI", variant: .placeholder, systemImage: "ellipsis", accessibilityLabel: "CI status loading", iconOnly: iconOnly
+        )
+    }
 
     /// With their labels if they fit the width the row's layout gives them,
     /// otherwise only their icons.
@@ -160,9 +172,11 @@ struct PullRequestRowsMinWidth: View {
             PullRequestRow.badges { iconOnly in
                 PullRequestRow.draftBadge(iconOnly: iconOnly)
                 ZStack {
+                    PullRequestRow.reviewBadge(nil, iconOnly: iconOnly)
                     ForEach(ReviewStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
                 ZStack {
+                    PullRequestRow.checksBadge(nil, iconOnly: iconOnly)
                     ForEach(CheckStatus.allCases, id: \.self) { PullRequestRow.badge(for: $0, iconOnly: iconOnly) }
                 }
             }

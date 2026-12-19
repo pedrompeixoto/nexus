@@ -217,6 +217,32 @@ struct PullRequestsScrollTests {
         #expect(harness.offset != 860)
     }
 
+    @Test func aRetriedPageThatTakesAWhileKeepsTheRowsBelowInPlace() async throws {
+        let loader = FakeLoader(mine: makePullRequests("m", 15), involved: makePullRequests("i", 12), pageSize: 12)
+        let harness = try await Harness(loader)
+        loader.fail(.mine, with: GitHubError.unavailable(status: 502))
+        harness.scroll(to: 400)
+        try await harness.wait { harness.model[.mine].pageError != nil }
+        try await harness.waitForNothingMore()
+        harness.scroll(to: 860)
+        try await harness.waitForNothingMore()
+        let failed = try harness.snapshot()
+
+        loader.fail(.mine, with: nil)
+        loader.hold(.mine)
+        let retry = Task { await harness.model.loadPage(of: .mine) }
+        try await harness.wait { harness.model[.mine].isLoadingPage }
+        try await harness.waitForNothingMore()
+        try harness.expectRowsInPlace(since: failed)
+
+        let loading = try harness.snapshot()
+        loader.release(.mine)
+        await retry.value
+        try await harness.waitForNothingMore()
+        try harness.expectRowsInPlace(since: loading)
+        #expect(harness.model[.mine].rows.count == 15)
+    }
+
     /// A lazy list that guesses its height moves the rows, and the scroll bar,
     /// by more or less than it was scrolled.
     @Test func scrollingMovesTheRowsByTheSameDistance() async throws {

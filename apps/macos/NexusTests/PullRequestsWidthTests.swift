@@ -14,10 +14,11 @@ struct PullRequestsWidthTests {
     @Test func theListIsNeverNarrowerThanARow() async throws {
         let card = try await Self.narrowestList() - 2 * Spacing.xxl
 
-        for checks: CheckStatus in [.passing, .failing, .pending, .none] {
-            let row = Self.row(Self.pullRequest(isDraft: true, review: .changesRequested, checks: checks))
-            #expect(Self.minWidth(row) <= card, "A row with \(checks) checks")
-            #expect(Self.width(of: row, proposed: card) == card, "A row with \(checks) checks")
+        let statuses = [nil] + CheckStatus.allCases.map { PullRequestStatus(review: .changesRequested, checks: $0) }
+        for status in statuses {
+            let row = Self.row(Self.pullRequest(isDraft: true), status)
+            #expect(Self.minWidth(row) <= card, "A row with \(String(describing: status))")
+            #expect(Self.width(of: row, proposed: card) == card, "A row with \(String(describing: status))")
         }
     }
 
@@ -27,10 +28,10 @@ struct PullRequestsWidthTests {
         let rowWidth = try await Self.narrowestList() - 2 * Spacing.xxl - 2 * Spacing.md
         var droppedLabels = false
 
-        for pr in Self.everyBadgeCombination() {
-            let cache = Self.cache(for: pr)
+        for (pr, status) in Self.everyBadgeCombination() {
+            let cache = Self.cache(for: pr, status)
             let placement = PullRequestRowLayout.placement(width: rowWidth, cache: cache)
-            #expect(placement.textWidth >= Size.rowTitle, "\(pr.isDraft) \(pr.review) \(pr.checks)")
+            #expect(placement.textWidth >= Size.rowTitle, "\(pr.isDraft) \(String(describing: status))")
             #expect([cache.badges.width, cache.iconOnlyBadges.width].contains(placement.badgesWidth))
             droppedLabels = droppedLabels || placement.badgesWidth < cache.badges.width
         }
@@ -41,11 +42,11 @@ struct PullRequestsWidthTests {
     @Test func badgesKeepTheirLabelsAtTheDefaultWidth() {
         let rowWidth = Size.window - Size.sidebar - Size.border - 2 * Spacing.xxl - 2 * Spacing.md
 
-        for pr in Self.everyBadgeCombination() {
-            let cache = Self.cache(for: pr)
+        for (pr, status) in Self.everyBadgeCombination() {
+            let cache = Self.cache(for: pr, status)
             #expect(cache.iconOnlyBadges.width < cache.badges.width)
             let placement = PullRequestRowLayout.placement(width: rowWidth, cache: cache)
-            #expect(placement.badgesWidth == cache.badges.width, "\(pr.isDraft) \(pr.review) \(pr.checks)")
+            #expect(placement.badgesWidth == cache.badges.width, "\(pr.isDraft) \(String(describing: status))")
         }
     }
 
@@ -53,18 +54,17 @@ struct PullRequestsWidthTests {
     /// one wouldn't.
     @Test func aShortTitleKeepsTheLabels() async throws {
         let rowWidth = try await Self.narrowestList() - 2 * Spacing.xxl - 2 * Spacing.md
-        let pr = Self.pullRequest(isDraft: true, review: .reviewRequired, checks: .pending, title: "Fix")
-        let cache = Self.cache(for: pr)
+        let cache = Self.cache(for: Self.pullRequest(isDraft: true, title: "Fix"), PullRequestStatus(review: .reviewRequired, checks: .pending))
         #expect(PullRequestRowLayout.placement(width: rowWidth, cache: cache).badgesWidth == cache.badges.width)
     }
 
     /// The lazy list and `ScrollPlace` need every row to have the same height,
-    /// with or without the badges' labels.
+    /// with or without the badges' labels, also before its status arrives.
     @Test func rowsKeepTheirHeight() async throws {
         let narrow = try await Self.narrowestList() - 2 * Spacing.xxl
         let wide = Size.window - Size.sidebar - Size.border - 2 * Spacing.xxl
-        let heights = Set(Self.everyBadgeCombination().flatMap { pr in
-            [narrow, wide].map { Self.size(of: Self.row(pr), proposed: $0).height }
+        let heights = Set(Self.everyBadgeCombination().flatMap { pr, status in
+            [narrow, wide].map { Self.size(of: Self.row(pr, status), proposed: $0).height }
         })
         #expect(heights.count == 1, "\(heights)")
     }
@@ -74,14 +74,15 @@ struct PullRequestsWidthTests {
     @Test func refreshIsNeverCutOff() async throws {
         let narrowest = try await Self.narrowestList()
         let defaultWidth = Size.window - Size.sidebar - Size.border
-        func header(_ form: PullRequestsHeader.Form) -> PullRequestsHeader {
+        func header(_ form: PullRequestsHeader.Form, isShowingSaved: Bool = false) -> PullRequestsHeader {
             PullRequestsHeader(
                 showsProgress: true, canRefresh: false, lastUpdated: Date(timeIntervalSinceNow: -59 * 60),
-                copiedLink: false, refresh: {}, form: form
+                isShowingSaved: isShowingSaved, copiedLink: false, refresh: {}, form: form
             )
         }
 
         #expect(Self.idealWidth(header(.stacked)) <= narrowest)
+        #expect(Self.idealWidth(header(.stacked, isShowingSaved: true)) <= narrowest)
         #expect(Self.idealWidth(header(.oneLine)) <= defaultWidth)
         #expect(Self.idealWidth(header(.oneLine)) > narrowest, "Then the header needn't stack at all")
     }
@@ -96,31 +97,32 @@ struct PullRequestsWidthTests {
         return minWidth(PullRequestsView(model: model))
     }
 
-    private static func everyBadgeCombination() -> [PullRequest] {
-        [false, true].flatMap { isDraft in
-            ReviewStatus.allCases.flatMap { review in
-                CheckStatus.allCases.map { checks in pullRequest(isDraft: isDraft, review: review, checks: checks) }
-            }
+    /// Nil is a status that's still loading.
+    private static func everyBadgeCombination() -> [(PullRequest, PullRequestStatus?)] {
+        let loaded = ReviewStatus.allCases.flatMap { review in
+            CheckStatus.allCases.map { PullRequestStatus(review: review, checks: $0) }
         }
+        let statuses: [PullRequestStatus?] = [nil] + loaded
+        return [false, true].flatMap { isDraft in statuses.map { (pullRequest(isDraft: isDraft), $0) } }
     }
 
-    private static func pullRequest(isDraft: Bool, review: ReviewStatus, checks: CheckStatus, title: String = longTitle) -> PullRequest {
+    private static func pullRequest(isDraft: Bool, title: String = longTitle) -> PullRequest {
         PullRequest(
             id: "p", number: 1, title: title, url: URL(string: "https://github.com/o/r/pull/1")!, repository: "o/r",
-            author: "someone", isDraft: isDraft, review: review, checks: checks, updatedAt: Date(timeIntervalSince1970: 10000)
+            author: "someone", isDraft: isDraft, updatedAt: Date(timeIntervalSince1970: 10000)
         )
     }
 
-    private static func row(_ pr: PullRequest) -> PullRequestRow {
-        PullRequestRow(pullRequest: pr, isSelected: false, showsFocus: false, open: {}, copy: {})
+    private static func row(_ pr: PullRequest, _ status: PullRequestStatus?) -> PullRequestRow {
+        PullRequestRow(pullRequest: pr, status: status, isSelected: false, showsFocus: false, open: {}, copy: {})
     }
 
     /// Measured as the row's layout measures them.
-    private static func cache(for pr: PullRequest) -> PullRequestRowLayout.Cache {
+    private static func cache(for pr: PullRequest, _ status: PullRequestStatus?) -> PullRequestRowLayout.Cache {
         let badges = PullRequestRow.badges { iconOnly in
             if pr.isDraft { PullRequestRow.draftBadge(iconOnly: iconOnly) }
-            PullRequestRow.badge(for: pr.review, iconOnly: iconOnly)
-            PullRequestRow.badge(for: pr.checks, iconOnly: iconOnly)
+            PullRequestRow.reviewBadge(status, iconOnly: iconOnly)
+            PullRequestRow.checksBadge(status, iconOnly: iconOnly)
         }
         return PullRequestRowLayout.Cache(
             icon: CGSize(width: Size.icon, height: Size.icon),

@@ -130,6 +130,39 @@ struct GHCLITests {
         let gh = cli(executables: ["/usr/local/bin/gh"], runner: FakeProcessRunner(.success(ProcessResult(exitCode: 0, standardOutput: Data(" \n".utf8)))))
         await #expect(throws: GitHubError.notLoggedIn) { try await gh.token() }
     }
+
+    @Test func readsTheLoginFromGhsConfigNotTheToken() async {
+        let runner = FakeProcessRunner(.success(ProcessResult(exitCode: 0, standardOutput: Data("octocat\n".utf8))))
+        let gh = cli(executables: ["/opt/homebrew/bin/gh"], runner: runner)
+
+        #expect(await gh.login() == "octocat")
+        #expect(runner.recordedCalls == [
+            .init(executable: URL(fileURLWithPath: "/opt/homebrew/bin/gh"), arguments: ["config", "get", "user", "--host", "github.com"]),
+        ])
+    }
+
+    @Test(arguments: [
+        Result<ProcessResult, any Error>.success(ProcessResult(exitCode: 1, standardOutput: Data())),
+        .success(ProcessResult(exitCode: 0, standardOutput: Data(" \n".utf8))),
+        .failure(CocoaError(.executableNotLoadable)),
+    ])
+    func noLoginWhenGhCantTell(result: Result<ProcessResult, any Error>) async {
+        let gh = cli(executables: ["/usr/local/bin/gh"], runner: FakeProcessRunner(result))
+        #expect(await gh.login() == nil)
+    }
+
+    /// gh then uses that token, whoever its config names.
+    @Test(arguments: ["GH_TOKEN", "GITHUB_TOKEN"])
+    func noLoginWhenTheEnvironmentHasAToken(variable: String) async {
+        var gh = cli(executables: ["/usr/local/bin/gh"], runner: FakeProcessRunner(.success(ProcessResult(exitCode: 0, standardOutput: Data("octocat\n".utf8)))))
+        #expect(await gh.login() == "octocat")
+        gh.environment[variable] = "secret"
+        #expect(await gh.login() == nil)
+    }
+
+    @Test func noLoginWithoutGh() async {
+        #expect(await cli(executables: []).login() == nil)
+    }
 }
 
 struct GitHubClientTests {
