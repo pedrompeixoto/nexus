@@ -14,12 +14,14 @@ final class AgentConnection {
     private(set) var state: State = .checking
     private(set) var actionError: String?
     private(set) var canUndoDisconnect = false
+    /// The user's own telemetry setting that keeps Nexus from adding its.
+    private(set) var telemetryConflict: String?
 
     @ObservationIgnored let hooks: ClaudeCodeHooks
     @ObservationIgnored let installer: HookHelperInstaller
 
     init(
-        hooks: ClaudeCodeHooks = ClaudeCodeHooks(settingsURL: ClaudeCodeHooks.defaultSettingsURL, helperURL: AgentPaths.helper),
+        hooks: ClaudeCodeHooks = ClaudeCodeHooks(settingsURL: ClaudeCodeHooks.defaultSettingsURL, helperURL: AgentPaths.helper, telemetry: ClaudeCodeTelemetry(port: AgentPaths.telemetryPort)),
         installer: HookHelperInstaller = HookHelperInstaller(bundled: AgentPaths.bundledHelper, installed: AgentPaths.helper)
     ) {
         self.hooks = hooks
@@ -46,7 +48,17 @@ final class AgentConnection {
         }
     }
 
+    /// The variables Connect would add, or nil if there are none to add.
+    var telemetryPreview: String? {
+        guard let telemetry = hooks.telemetry, telemetryConflict == nil else { return nil }
+        if case .partlyConnected = state, let settings = try? JSONValue.parse(Data(contentsOf: hooks.settingsURL)), !hooks.isTelemetryMissing(in: settings) {
+            return nil
+        }
+        return telemetry.preview.formatted()
+    }
+
     func refresh() {
+        telemetryConflict = try? hooks.telemetryConflict()
         do {
             state = switch try hooks.connection() {
             case .connected: .connected

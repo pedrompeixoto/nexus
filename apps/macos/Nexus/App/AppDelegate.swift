@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let pullRequests = PullRequestsModel(cache: PullRequestCache())
     let agents: AgentsModel
     let agentConnection = AgentConnection()
+    let agentTelemetry = AgentTelemetry()
     let agentPreferences = AgentPreferences()
     private var watching: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
         super.init()
+        agents.onEvent = { [agentTelemetry] in agentTelemetry.receive($0) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await notifier.refreshPermission() }
         agentConnection.installer.refreshIfInstalled()
         agents.startListening()
+        Task { await agentTelemetry.startReceiving() }
         trackingAgents = Task { await agents.run() }
     }
 
@@ -48,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watching?.cancel()
         trackingAgents?.cancel()
         agents.stopListening()
+        agentTelemetry.stopReceiving()
         // Otherwise a running setup script outlives Nexus.
         dotfiles.cancel()
     }

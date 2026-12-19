@@ -111,7 +111,7 @@ final class AgentTelemetry {
     @ObservationIgnored private var nextID = 0
     @ObservationIgnored private var seen: Set<String> = []
 
-    func startReceiving(port: UInt16 = TelemetryReceiver.defaultPort) async {
+    func startReceiving(port: UInt16 = AgentPaths.telemetryPort) async {
         receiver?.stop()
         let receiver = TelemetryReceiver(port: port) { [weak self] events in
             Task { @MainActor in self?.receive(events) }
@@ -165,13 +165,6 @@ final class AgentTelemetry {
             sessionID: event.parentID ?? event.sessionID, agentID: event.parentID == nil ? nil : event.sessionID,
             attributes: attributes
         )])
-    }
-
-    func clear() {
-        events = []
-        sessions = [:]
-        totals = TelemetryStats()
-        seen = []
     }
 
     /// Events in each of the last `minutes` minutes, the current one last.

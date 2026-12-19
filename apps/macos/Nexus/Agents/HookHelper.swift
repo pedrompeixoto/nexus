@@ -14,6 +14,14 @@ nonisolated enum AgentPaths {
         URL.applicationSupportDirectory.appendingPathComponent(appName ?? "Nexus", isDirectory: true)
     }
 
+    static var telemetryPort: UInt16 { telemetryPort(appName: Bundle.main.infoDictionary?["CFBundleName"] as? String) }
+
+    /// A dev or QA copy listens on a port of its own, for the same reason.
+    static func telemetryPort(appName: String?) -> UInt16 {
+        guard let appName, appName != "Nexus" else { return TelemetryReceiver.defaultPort }
+        return TelemetryReceiver.defaultPort + 1 + UInt16(appName.stableHash % 500)
+    }
+
     static var helper: URL { folder.appendingPathComponent("nexus-hook") }
     static var socket: URL { folder.appendingPathComponent("agents.sock") }
     static var bundledHelper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/nexus-hook") }

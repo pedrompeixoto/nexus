@@ -84,11 +84,14 @@ struct AgentSettings: View {
             Text("Checking…")
         case .connected:
             SettingsStatus(tone: .success, systemImage: "checkmark.circle", text: "Connected. Claude Code sessions send their events to Nexus.")
+            if let key = connection.telemetryConflict {
+                SettingsStatus(tone: .warning, systemImage: "exclamationmark.triangle", text: "No tokens, cost or messages: \(connection.settingsPath) already sends telemetry elsewhere (\(key)), so Nexus leaves it alone.")
+            }
         case .partlyConnected:
-            SettingsStatus(tone: .warning, systemImage: "exclamationmark.triangle", text: "Some of Nexus's hooks are missing from \(connection.settingsPath).")
+            SettingsStatus(tone: .warning, systemImage: "exclamationmark.triangle", text: "Some of Nexus's settings are missing from \(connection.settingsPath), so Agents can't show everything.")
         case .notConnected:
             if connection.canUndoDisconnect {
-                SettingsStatus(tone: .neutral, systemImage: "minus.circle", text: "Disconnected. Nexus's hooks are removed; nothing else changed.")
+                SettingsStatus(tone: .neutral, systemImage: "minus.circle", text: "Disconnected. Nexus's hooks and variables are removed; nothing else changed.")
             } else {
                 SettingsStatus(tone: .neutral, systemImage: "minus.circle", text: "Not connected. Connect to see your Claude Code sessions in Agents.")
             }
@@ -106,7 +109,7 @@ struct AgentSettings: View {
                 .buttonStyle(.nexus(.destructive))
         case .partlyConnected, .notConnected:
             if !showsPreview {
-                Button("Connect") { showsPreview = true }
+                Button(connection.state == .partlyConnected ? "Update" : "Connect") { showsPreview = true }
                     .buttonStyle(.nexus(.primary))
             }
         case .unreadable:
@@ -120,21 +123,9 @@ struct AgentSettings: View {
     private var previewRow: some View {
         let events = connection.eventsToAdd
         return VStack(alignment: .leading, spacing: Spacing.sm) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Adds this hook to \(connection.settingsPath)")
-                    .textStyle(.body)
-                    .foregroundStyle(Color.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("One entry for each of these \(events.count) events, after any hooks already there:")
-                    .textStyle(.caption)
-                    .foregroundStyle(Color.textSecondary)
-                Text(verbatim: events.joined(separator: ", "))
-                    .textStyle(.code)
-                    .foregroundStyle(Color.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            CodeBlock(text: connection.preview)
-            Text("Nexus backs the file up to settings.json.nexus-backup first and changes nothing else. The hook sends each event to Nexus and exits at once when Nexus isn't running. Sessions already running may need a restart to pick it up.")
+            if !events.isEmpty { hookPreview(events) }
+            if let variables = connection.telemetryPreview { telemetryPreview(variables, file: events.isEmpty ? connection.settingsPath : "the same file") }
+            Text("Nexus backs the file up to settings.json.nexus-backup first and changes nothing else. Claude Code runs as usual when Nexus isn't open. Sessions already running need a restart to pick it up.")
                 .textStyle(.caption)
                 .foregroundStyle(Color.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +145,7 @@ struct AgentSettings: View {
                     connection.connect()
                 } label: {
                     HStack(spacing: Spacing.xs) {
-                        Text("Add hooks")
+                        Text("Add to settings")
                         ShortcutHint("⌘↵", onAccent: true)
                     }
                 }
@@ -165,6 +156,41 @@ struct AgentSettings: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.sm)
         .accessibilityElement(children: .contain)
+    }
+
+    private func hookPreview(_ events: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Adds this hook to \(connection.settingsPath)")
+                    .textStyle(.body)
+                    .foregroundStyle(Color.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("One entry for each of these \(events.count) events, after any hooks already there:")
+                    .textStyle(.caption)
+                    .foregroundStyle(Color.textSecondary)
+                Text(verbatim: events.joined(separator: ", "))
+                    .textStyle(.code)
+                    .foregroundStyle(Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            CodeBlock(text: connection.preview)
+        }
+    }
+
+    private func telemetryPreview(_ variables: String, file: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Adds these variables to \(file)")
+                    .textStyle(.body)
+                    .foregroundStyle(Color.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("They send tokens, cost, prompts, replies and tool details to Nexus on this Mac. Nexus keeps them in memory until it quits.")
+                    .textStyle(.caption)
+                    .foregroundStyle(Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            CodeBlock(text: variables)
+        }
     }
 
     @ViewBuilder private var listenerRow: some View {

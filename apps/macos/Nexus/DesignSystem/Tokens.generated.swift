@@ -2,13 +2,13 @@
 // design/tokens/nexus.resolver.json. Do not edit: change the tokens,
 // then run `mise run tokens`.
 //
-// Nexus design system 2.5.0
+// Nexus design system 2.6.0
 
 import AppKit
 import SwiftUI
 
 nonisolated enum DesignSystem {
-    static let version = "2.5.0"
+    static let version = "2.6.0"
 }
 
 extension Color {
@@ -106,6 +106,10 @@ nonisolated enum Size {
     static let palette: CGFloat = 560
     static let settings: CGFloat = 560
     static let sidebar: CGFloat = 220
+    static let meter: CGFloat = 4
+    static let bar: CGFloat = 8
+    static let sprite: CGFloat = 40
+    static let agents: CGFloat = 280
     static let window: CGFloat = 1100
     static let windowHeight: CGFloat = 700
 }

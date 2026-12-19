@@ -16,6 +16,7 @@ struct NexusApp: App {
                     dotfiles: appDelegate.dotfiles,
                     agents: appDelegate.agents,
                     agentConnection: appDelegate.agentConnection,
+                    agentTelemetry: appDelegate.agentTelemetry,
                     agentPreferences: appDelegate.agentPreferences
                 )
             }

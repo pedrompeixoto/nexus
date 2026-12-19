@@ -163,6 +163,12 @@ select.field { padding: 0 var(--space-sm); font: var(--text-body); cursor: point
 .badge.success { color: var(--color-success); }
 .badge.warning { color: var(--color-warning); }
 .badge.error { color: var(--color-error); }
+.meter { height: var(--size-meter); border-radius: var(--radius-full); background: var(--color-border); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--color-accent); }
+.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: var(--space-xs) var(--space-md); align-items: center; }
+.bars .bar { display: flex; height: var(--size-bar); border-radius: var(--radius-sm); background: var(--color-border); overflow: hidden; }
+.bars .bar i { background: var(--color-accent); }
+.bars .bar i.failed { background: var(--color-error); }
 .badge.placeholder { color: var(--color-text-secondary); border: var(--size-border) solid var(--color-border); }
 .badge:not(.neutral, .placeholder) { background: color-mix(in srgb, currentColor var(--opacity-tint-pct), var(--color-surface)); }
 
@@ -656,6 +662,15 @@ function render() {
       <span class="badge error" role="img" aria-label="Failing" title="Failing">${icon('x')}</span>
     </div>
     <p class="caption secondary-text" style="margin-top: var(--space-sm)">The last two are icon only, for a row too narrow for the labels. Hover for the label.</p></section>
+
+  <section id="meter">${sectionHead('meter', 'Meter')}
+    <div class="card"><span class="caption secondary-text">45% context</span><div class="meter" style="margin-top: var(--space-xs)"><i style="width: 45%"></i></div></div></section>
+
+  <section id="bar-list">${sectionHead('bar-list', 'Bar list')}
+    <div class="card"><div class="bars code">
+      <span>Bash</span><span class="bar"><i style="width: 75%"></i><i class="failed" style="width: 25%"></i></span><span class="secondary-text">8, 2 failed</span>
+      <span>Read</span><span class="bar"><i style="width: 50%"></i></span><span class="secondary-text">4</span>
+    </div></div></section>
 
   <section id="code-block">${sectionHead('code-block', 'Code block')}
     <div class="card"><pre class="code-block">{
