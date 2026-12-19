@@ -135,7 +135,6 @@ struct BarList: View {
         }
     }
 
-    /// Only the label is indented, so a part's bar compares with every other.
     private func row(_ line: AgentInsights.Line, longest: Double, level: Int = 0, fold: BarFold? = nil) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.sm) {
@@ -159,7 +158,6 @@ struct BarList: View {
             }
             .textStyle(.code)
             .lineLimit(1)
-            .padding(.leading, Spacing.lg * CGFloat(level))
             GeometryReader { geometry in
                 HStack(spacing: 0) {
                     Color.accent.frame(width: geometry.size.width * (line.value - line.failed) / longest)
@@ -172,6 +170,7 @@ struct BarList: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
             .accessibilityHidden(true)
         }
+        .padding(.leading, Spacing.lg * CGFloat(level))
         .accessibilityElement(children: .combine)
     }
 }
