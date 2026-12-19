@@ -242,11 +242,11 @@ struct PullRequestsView: View {
         }
         if let section = model.sectionToPrefetch { loadPage(of: section) }
         guard let selection = model.selection else { return }
-        // Below the last loaded row, show that more is loading, or why not.
-        if let section = PullRequestSection.allCases.first(where: { model[$0].needsPage && model[$0].rows.last?.id == selection }) {
-            proxy.scrollTo(pageRowID(of: section))
-        } else {
-            proxy.scrollTo(selection)
+        // Below the last loaded row, this also shows that more is loading, or why not.
+        switch place.show(selection, in: sections) {
+        case .inView: break
+        case let .scroll(offset): scrollPosition.scrollTo(y: offset)
+        case .unknown: proxy.scrollTo(selection)
         }
     }
 
