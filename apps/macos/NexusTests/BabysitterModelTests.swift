@@ -4,7 +4,10 @@ import Testing
 
 /// Runs real Git, and the real scripts of a session, with a script in place of
 /// `claude` and without Terminal.
+/// One at a time, because many at once keep a small CI runner from the tests
+/// that measure time.
 @MainActor
+@Suite(.serialized)
 struct BabysitterModelTests {
     private let fixture: GitFixture
     private let store = MemoryStore()

@@ -464,9 +464,9 @@ struct PullRequestsScrollTests {
     }
 }
 
-/// Typing in the search field. `test_app.sh` runs these with all the other
-/// tests: with only the scroll tests, xcodebuild takes 13 seconds to finish
-/// after a test that typed.
+/// Typing in the search field. After a test that typed, xcodebuild can take 13
+/// more seconds to finish, so `test_app.sh` runs these with all the other tests
+/// and not in a slower scroll group.
 @MainActor
 @Suite(.serialized)
 struct PullRequestsTypingTests {

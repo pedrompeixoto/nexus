@@ -4,7 +4,10 @@ import Testing
 
 /// Runs real Git against repositories in a temp folder, and a script in place
 /// of `claude` that writes down how it was run.
+/// One at a time, because many at once keep a small CI runner from the tests
+/// that measure time.
 @MainActor
+@Suite(.serialized)
 struct ReviewsModelTests {
     private let fixture: GitFixture
     private let store = MemoryStore()

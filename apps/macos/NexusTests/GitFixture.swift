@@ -31,21 +31,36 @@ struct GitFixture: Sendable {
     /// template's path, because a copy is somewhere else.
     static func template(_ name: String, fill: @escaping @Sendable (GitFixture) throws -> Void) -> Task<GitFixture, any Error> {
         Task.detached {
-            let template = try GitFixture(name: name)
-            try FileManager.default.createDirectory(at: template.root.appendingPathComponent("bin"), withIntermediateDirectories: true)
-            try template.git(["init", "-q", "--bare", "-b", "main", template.remote.path], in: template.root)
-            try template.git(["clone", "-q", template.remote.path, template.clone.path], in: template.root)
-            try fill(template)
-            return template
+            try await onOwnThread { try makeTemplate(name, fill: fill) }
         }
     }
 
-    @concurrent
     static func copy(of template: Task<GitFixture, any Error>, name: String) async throws -> GitFixture {
         let template = try await template.value
+        return try await onOwnThread { try template.copy(name: name) }
+    }
+
+    /// Waiting for Git on one of Swift's few shared threads would keep them from
+    /// the tests that measure time.
+    private static func onOwnThread(_ work: @escaping @Sendable () throws -> GitFixture) async throws -> GitFixture {
+        try await withCheckedThrowingContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    private static func makeTemplate(_ name: String, fill: (GitFixture) throws -> Void) throws -> GitFixture {
+        let template = try GitFixture(name: name)
+        try FileManager.default.createDirectory(at: template.root.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try template.git(["init", "-q", "--bare", "-b", "main", template.remote.path], in: template.root)
+        try template.git(["clone", "-q", template.remote.path, template.clone.path], in: template.root)
+        try fill(template)
+        return template
+    }
+
+    private func copy(name: String) throws -> GitFixture {
         let copy = try GitFixture(name: name)
-        for item in try FileManager.default.contentsOfDirectory(atPath: template.root.path) {
-            try FileManager.default.copyItem(at: template.root.appendingPathComponent(item), to: copy.root.appendingPathComponent(item))
+        for item in try FileManager.default.contentsOfDirectory(atPath: root.path) {
+            try FileManager.default.copyItem(at: root.appendingPathComponent(item), to: copy.root.appendingPathComponent(item))
         }
         try copy.git(["remote", "set-url", "origin", copy.remote.path], in: copy.clone)
         return copy
