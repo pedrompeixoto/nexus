@@ -86,6 +86,10 @@ final class BabysitterModel {
         return ClaudeCodeHooks(settingsURL: ClaudeCodeHooks.defaultSettingsURL, helperURL: AgentPaths.helper).command
     }
 
+    func owns(sessionID: String) -> Bool {
+        babysitters.values.contains { $0.sessionID == sessionID }
+    }
+
     func state(of id: PullRequest.ID) -> BabysitState? {
         guard let babysitter = babysitters[id] else { return nil }
         switch babysitter.status {

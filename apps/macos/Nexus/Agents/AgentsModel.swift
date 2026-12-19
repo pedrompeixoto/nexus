@@ -6,13 +6,15 @@ import OSLog
 final class AgentsModel {
     static let endedLifetime: TimeInterval = 60 * 60
     static let housekeepingInterval: Duration = .seconds(30)
-    static let alertScheme = "nexus"
+    nonisolated static let alertScheme = "nexus"
 
     private(set) var sessions: [String: AgentSession] = [:]
     private(set) var listenerError: String?
     var selection: String?
     /// Every event that's applied.
     @ObservationIgnored var onEvent: ((AgentEvent) -> Void)?
+    /// Whether to alert when a session finishes its turn.
+    @ObservationIgnored var alertsWhenFinished: (AgentSession) -> Bool = { _ in true }
 
     @ObservationIgnored private let alerts: any AlertDelivering
     @ObservationIgnored private let branches: any BranchReading
@@ -23,6 +25,8 @@ final class AgentsModel {
     @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
     /// The arrival of the newest socket event applied to each session.
     @ObservationIgnored private var latestArrival: [String: UInt64] = [:]
+    /// Sessions whose turn ended while their subagents went on, so they aren't done yet.
+    @ObservationIgnored private var waitingForSubagents: Set<String> = []
     private nonisolated static let log = Logger(subsystem: "com.pmpp.Nexus", category: "agents")
 
     init(
@@ -131,8 +135,9 @@ final class AgentsModel {
             endChildren(of: key, at: event.timestamp)
         }
         if session.status == .needsMe, previous != .needsMe || isNew {
-            alert(session)
+            alert(session, title: "\(session.displayName) needs you", body: session.activity ?? "Waiting for you")
         }
+        alertIfFinished(session, after: event, previous: previous)
         if event.branch == nil, isNew || cwdChanged || [.started, .promptSubmitted, .turnEnded].contains(event.kind) {
             lookUpBranch(key, in: session.cwd)
         }
@@ -149,14 +154,38 @@ final class AgentsModel {
         }
     }
 
-    private func alert(_ session: AgentSession) {
+    /// A turn that was interrupted or failed has an activity that says so, and
+    /// doesn't count as finished.
+    private func alertIfFinished(_ session: AgentSession, after event: AgentEvent, previous: AgentStatus) {
+        guard event.kind == .turnEnded, event.activity == nil, !session.isSubagent else {
+            waitingForSubagents.remove(session.id)
+            return
+        }
+        guard previous != .idle || waitingForSubagents.contains(session.id) else { return }
+        // Only this turn's: a subagent that never said it ended would block every later alert.
+        let turnStart = session.turnStartedAt ?? session.startedAt
+        let subagentsRun = sessions.values.contains {
+            $0.parentID == session.id && $0.status != .ended && $0.updatedAt >= turnStart
+        }
+        if subagentsRun {
+            waitingForSubagents.insert(session.id)
+            return
+        }
+        waitingForSubagents.remove(session.id)
+        guard alertsWhenFinished(session) else { return }
+        let worked = session.turnStartedAt.map { "Worked for \(AgentFormat.duration(event.timestamp.timeIntervalSince($0))). " } ?? ""
+        alert(session, title: "\(session.displayName) finished", body: worked + "Ready for your next prompt.")
+    }
+
+    /// One alert per session, so a new one replaces the one before it.
+    private func alert(_ session: AgentSession, title: String, body: String) {
         let place = [session.folderName, session.branch].compactMap { $0 }.joined(separator: " · ")
         let alert = Alert(
             id: "agent-\(session.id)",
-            title: "\(session.displayName) needs you",
+            title: title,
             subtitle: place,
-            body: session.activity ?? "Waiting for you",
-            spokenText: "\(session.displayName) needs you",
+            body: body,
+            spokenText: title,
             url: Self.alertURL(for: session.id),
             group: "agents"
         )
@@ -221,6 +250,7 @@ final class AgentsModel {
         guard !expired.isEmpty else { return }
         sessions = sessions.filter { !expired.contains($0.key) && !expired.contains($0.value.parentID ?? "") }
         latestArrival = latestArrival.filter { sessions[$0.key] != nil }
+        waitingForSubagents = waitingForSubagents.filter { sessions[$0] != nil }
         if let selection, sessions[selection] == nil {
             self.selection = nil
         }

@@ -26,7 +26,7 @@ import Testing
         #expect(ReviewAction.available(for: nil) == [.start, .chooseFolder])
         #expect(ReviewAction.available(for: review(.preparing, hasSession: false)) == [.stop])
         #expect(ReviewAction.available(for: review(.reviewing)) == [.stop])
-        #expect(ReviewAction.available(for: review(.ready)) == [.openSession, .startAgain, .remove])
+        #expect(ReviewAction.available(for: review(.ready)) == [.draftReplies, .openSession, .startAgain, .remove])
         #expect(ReviewAction.available(for: review(.failed(.agentFailed(status: 1, detail: nil)))).first == .openSession)
         #expect(ReviewAction.available(for: review(.failed(.notAClone(path: "/a")), hasSession: false)) == [.chooseFolder, .start, .remove])
         #expect(ReviewAction.available(for: review(.failed(.claudeMissing), hasSession: false)) == [.start, .chooseFolder, .remove])
@@ -52,6 +52,8 @@ import Testing
         #expect(ReviewAction.action(for: "r", review: review(.ready)) == .startAgain)
         #expect(ReviewAction.action(for: "t", review: nil) == nil)
         #expect(ReviewAction.action(for: "t", review: review(.ready)) == .openSession)
+        #expect(ReviewAction.action(for: "d", review: review(.reviewing)) == nil)
+        #expect(ReviewAction.action(for: "d", review: review(.ready)) == .draftReplies)
         #expect(ReviewAction.action(for: "x", review: nil) == nil)
         #expect(ReviewAction.action(for: "x", review: review(.reviewing)) == .stop)
         #expect(ReviewAction.action(for: "x", review: review(.ready)) == .remove)
@@ -71,18 +73,18 @@ import Testing
         let pr = ReviewFixtures.pullRequest
         var performed: [ReviewAction] = []
         let entries = ReviewPalette.actions(selected: pr, review: review(.ready), terminal: .ghostty) { performed.append($0) }
-        #expect(entries.map(\.title) == ["Open Review in Ghostty", "Review Again", "Remove Review"])
-        #expect(entries.map(\.shortcut) == ["t", "r", "x"])
+        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Ghostty", "Review Again", "Remove Review"])
+        #expect(entries.map(\.shortcut) == ["d", "t", "r", "x"])
         #expect(Set(entries.map(\.id)).count == entries.count)
         entries.first?.perform()
-        #expect(performed == [.openSession])
+        #expect(performed == [.draftReplies])
         #expect(ReviewPalette.actions(selected: nil, review: nil, terminal: .terminal) { _ in }.isEmpty)
     }
 
     @Test func paletteStillReachesReviewsOfPullRequestsThatLeftTheList() {
-        let entries = ReviewPalette.otherReviews([review(.ready)], terminal: .ghostty, open: { _ in }, remove: { _ in })
-        #expect(entries.map(\.title) == ["Open Review in Ghostty", "Remove Review"])
+        let entries = ReviewPalette.otherReviews([review(.ready)], terminal: .ghostty, draftReplies: { _ in }, open: { _ in }, remove: { _ in })
+        #expect(entries.map(\.title) == ["Draft Replies", "Open Review in Ghostty", "Remove Review"])
         #expect(entries.allSatisfy { $0.detail == "o/r#1" })
-        #expect(ReviewPalette.otherReviews([review(.reviewing)], terminal: .terminal, open: { _ in }, remove: { _ in }).map(\.title) == ["Stop Review"])
+        #expect(ReviewPalette.otherReviews([review(.reviewing)], terminal: .terminal, draftReplies: { _ in }, open: { _ in }, remove: { _ in }).map(\.title) == ["Stop Review"])
     }
 }

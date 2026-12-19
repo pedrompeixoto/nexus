@@ -336,6 +336,7 @@ title, and keep the button whole.
 | Helper or error text | `font.style.caption`, `space.xs` below the field |
 | Leading icon (search) | `size.icon`, `color.text-secondary`, `space.sm` from the edge |
 | Shortcut hint (search) | Inside the field, `space.xs` from the trailing edge |
+| Multi-line | For text of more than a line, such as a comment: at least three lines high, and as high as its text, with `space.sm` vertical padding. ↵ starts a new line and ⌘↵ submits |
 
 | State | Change |
 | --- | --- |
@@ -637,9 +638,35 @@ review of a pull request.
 - It goes on when the user switches screens or closes the window.
 - Ask before a finished result, or a question the user hasn't answered, is
   deleted or replaced, since that can't be undone.
-- When it needs the user, it says so on the row and with a notification. It
-  never publishes anything, such as a push or a comment, that the user didn't
-  approve, and it shows exactly what it will publish.
+- When it needs the user, or its result is ready, it says so on the row and
+  with a notification. Clicking the notification shows the item.
+- It never publishes anything, such as a push or a comment, that the user
+  didn't approve, and it shows exactly what it will publish.
+
+### Draft replies
+
+What a local review found in a pull request, each finding with a reply that's
+ready to edit and post. It takes the place of the list it was opened from.
+
+| Part | Spec |
+| --- | --- |
+| Header | An icon-only back button, the title, then the pull request in `font.style.code` and how many replies are left |
+| Finding | A [card](#card): its severity as a [badge](#badge), warning for important and neutral for minor, and its file and line in `font.style.code`; then the problem in `font.style.body` |
+| Reply | A multi-line [text field](#text-field), with where the comment will go as its helper text |
+| Actions | "Post comment" (⌘↵), primary on the selected finding and secondary on the others, and "Skip" (s) |
+| Posted | A success badge, the text as it was posted and a link to the comment |
+| Skipped | A neutral badge and a "Bring back" button, without the reply |
+| Selected | The selected state of a [list row](#list-row) |
+
+- Post exactly the text on screen. When Nexus adds to it, such as the line for
+  a comment that can't be on it, the helper text shows what.
+- ↵ edits the selected reply, and esc goes back to the list. After a post or a
+  skip, the next open reply is selected.
+- Post without asking again, since the text and the place are on screen. u
+  brings back the last skipped finding.
+- Edits are kept between launches. A failed post keeps the text and says why
+  below it, with another way to post it.
+- Say when the pull request has commits that the review didn't see.
 
 ### Settings
 

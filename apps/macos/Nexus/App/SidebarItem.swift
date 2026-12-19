@@ -38,6 +38,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 @Observable
 final class AppNavigation {
     var selection: SidebarItem?
+    /// The pull request whose draft replies take the list's place.
+    var draftReplies: PullRequest.ID?
 
     init(selection: SidebarItem? = .pullRequests) {
         self.selection = selection

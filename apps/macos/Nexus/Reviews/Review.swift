@@ -25,6 +25,8 @@ nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
     /// Set once the agent has started.
     var sessionID: String?
     var skill: String?
+    /// Nil until it's ready, and for one that was ready before Nexus kept them.
+    var findings: [ReviewFinding]?
 
     var isRunning: Bool { status == .preparing || status == .reviewing }
     var canOpenSession: Bool { sessionID != nil && worktree != nil && !isRunning }

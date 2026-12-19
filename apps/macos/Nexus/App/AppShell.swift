@@ -69,7 +69,12 @@ struct AppShell: View {
     @ViewBuilder private var detail: some View {
         switch navigation.selection {
         case .pullRequests, nil:
-            PullRequestsView(model: pullRequests, reviews: reviews, babysitters: babysitters)
+            if let id = navigation.draftReplies, reviews[id]?.status == .ready {
+                DraftRepliesView(reviews: reviews, id: id) { navigation.draftReplies = nil }
+                    .id(id)
+            } else {
+                PullRequestsView(model: pullRequests, reviews: reviews, babysitters: babysitters) { navigation.draftReplies = $0 }
+            }
         case .dotfiles:
             DotfilesView(model: dotfiles)
         case .agents:

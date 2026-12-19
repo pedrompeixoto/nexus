@@ -154,6 +154,40 @@ nonisolated extension GitHubClient {
         return try Self.decodeREST(response.body ?? Data())
     }
 
+    func post<Body: Encodable & Sendable, Response: Decodable & Sendable>(
+        _ body: Body, to url: URL, token: String, as _: Response.Type = Response.self
+    ) async throws -> Response {
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Nexus", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport.send(request)
+        } catch {
+            if isCancellation(error) || Task.isCancelled { throw CancellationError() }
+            throw GitHubError.network(error.localizedDescription)
+        }
+        switch response.statusCode {
+        case 200 ..< 300:
+            return try Self.decodeREST(data)
+        case 401:
+            throw GitHubError.notLoggedIn
+        case 502 ... 504:
+            throw GitHubError.unavailable(status: response.statusCode)
+        default:
+            let error = try? JSONDecoder().decode(RESTError.self, from: data)
+            let detail = error?.errors?.lazy.compactMap(\.message).first ?? error?.message
+            throw GitHubError.api("GitHub returned HTTP \(response.statusCode)" + (detail.map { ": \($0)" } ?? "."))
+        }
+    }
+
     static func decodeREST<Response: Decodable>(_ data: Data, as _: Response.Type = Response.self) throws -> Response {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -180,5 +214,22 @@ private nonisolated struct GraphQLError: Decodable {
 }
 
 private nonisolated struct RESTError: Decodable {
+    /// What a 422 says about a field, which `message` doesn't. GitHub sends a
+    /// plain string for some.
+    struct Detail: Decodable {
+        let message: String?
+
+        enum CodingKeys: CodingKey { case message }
+
+        init(from decoder: any Decoder) throws {
+            if let text = try? decoder.singleValueContainer().decode(String.self) {
+                message = text
+            } else {
+                message = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .message)
+            }
+        }
+    }
+
     let message: String
+    let errors: [Detail]?
 }

@@ -236,7 +236,9 @@ saves nothing.
 r reviews the selected pull request with Claude Code on this Mac, t opens the
 finished review's session in your terminal, and x stops or removes it. The row's
 button, its context menu and the command palette do the same. The first review
-of a repo asks for its local clone, and Nexus remembers the folder.
+of a repo asks for its local clone, and Nexus remembers the folder. When a
+review is ready, Nexus alerts you in the chosen alert style, and clicking the
+notification opens its draft replies.
 
 Choose the terminal for reviews and babysitters in Settings, under Agents:
 Terminal, or Ghostty or iTerm2 if they're installed. A babysitter that already
@@ -249,9 +251,19 @@ runs stays in the one it was opened in.
    clone's `.claude/` if there is one, otherwise `/code-review`. The pull
    request's own copy of the skill isn't used, since it could change what the
    review does.
-3. The session, its output and the worktree stay in
+3. In a copy of that session, Claude then writes a reply for each finding. If
+   that fails, the review's own text is the draft.
+4. The session, its output and the worktree stay in
    `~/Library/Application Support/Nexus/Reviews/` until you remove the review.
-   Nothing goes to GitHub.
+   Nothing goes to GitHub until you post a reply.
+
+d opens the finished review's draft replies: each finding with a reply to edit
+(↵), post (⌘↵) or skip (s). Nexus posts exactly the text on screen, with your
+`gh` login, on the finding's line. GitHub only takes comments on lines that are
+part of the changes, so others go on the file, or on the pull request if the
+file isn't part of them either, and then start with the file and line. Below
+each reply it says which. Edits, posts and skips are kept until you remove the
+review, and Nexus warns you if the pull request has new commits since.
 
 The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
 
@@ -400,8 +412,13 @@ Next to the cards are four pages, on the keys 1 to 4:
 Select a card or a subagent (j and k) to see only its events, and press esc to
 see them all again. A branch that names a Linear issue, such as
 `feature/per-102-...`, shows `PER-102`; o opens it once **Linear workspace** is
-set in Settings. Sessions that need you sort first, and Nexus alerts you in the
-chosen alert style when one starts waiting for you.
+set in Settings. Sessions that need you sort first.
+
+Nexus alerts you in the chosen alert style when a session starts waiting for
+you, and when it finishes its turn. A turn that you interrupted or that failed
+doesn't alert, and one that leaves subagents running alerts once they're done
+too. A babysitter only alerts when it needs you, since it ends a turn after
+every event.
 
 **Settings › Agents › Connect** shows the hook and the environment
 variables it adds to `~/.claude/settings.json`, and adds them only when you
