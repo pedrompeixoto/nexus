@@ -198,6 +198,77 @@ struct AgentsModelTests {
         #expect(recorder.alerts.count == 2)
     }
 
+    @Test func alertsWhenAnAgentFinishesItsTurn() async {
+        let model = makeModel()
+        model.receive(event(.promptSubmitted, name: "Fix the build"))
+        await model.settle()
+        model.receive(event(.toolStarted, after: 1))
+        model.receive(event(.turnEnded, after: 125))
+        // The reminder that its prompt is still empty.
+        model.receive(event(.turnEnded, isReminder: true, after: 185))
+        await model.settle()
+        #expect(recorder.alerts.count == 1)
+        let alert = try! #require(recorder.alerts.first)
+        #expect(alert.title == "Fix the build finished")
+        #expect(alert.subtitle == "orbit · feature/per-102-show-prs")
+        #expect(alert.body == "Worked for 2:05. Ready for your next prompt.")
+        #expect(alert.spokenText == "Fix the build finished")
+        #expect(AgentsModel.sessionKey(fromAlertURL: alert.url) == "claude-code:s1")
+
+        model.receive(event(.promptSubmitted, after: 200))
+        model.receive(event(.turnEnded, after: 210))
+        await model.settle()
+        #expect(recorder.alerts.count == 2)
+    }
+
+    @Test func doesntAlertForATurnThatWasInterruptedOrFailed() async {
+        let model = makeModel()
+        model.receive(event(.started))
+        model.receive(event(.promptSubmitted, after: 1))
+        model.receive(event(.turnEnded, activity: "Interrupted", after: 2))
+        model.receive(event(.turnEnded, isReminder: true, after: 62))
+        model.receive(event(.promptSubmitted, after: 70))
+        model.receive(event(.turnEnded, activity: "Stopped: rate_limit", after: 71))
+        model.receive(event(.ended, after: 72))
+        await model.settle()
+        #expect(recorder.alerts.isEmpty)
+    }
+
+    @Test func alertsOnlyOnceTheSubagentsAreDoneToo() async {
+        let model = makeModel()
+        model.receive(event(.promptSubmitted))
+        model.receive(event(.started, session: "w1", parent: "s1", after: 1))
+        model.receive(event(.turnEnded, after: 2))
+        model.receive(event(.ended, session: "w1", parent: "s1", after: 3))
+        await model.settle()
+        #expect(recorder.alerts.isEmpty)
+        // It answers with what the subagent found, without using a tool first.
+        model.receive(event(.turnEnded, after: 4))
+        await model.settle()
+        #expect(recorder.alerts.count == 1)
+    }
+
+    @Test func aSubagentLeftFromAnEarlierTurnDoesntHoldBackTheAlert() async {
+        let model = makeModel()
+        model.receive(event(.promptSubmitted))
+        model.receive(event(.started, session: "w1", parent: "s1", after: 1))
+        model.receive(event(.turnEnded, activity: "Interrupted", after: 2))
+        model.receive(event(.promptSubmitted, after: 3))
+        model.receive(event(.turnEnded, after: 4))
+        await model.settle()
+        #expect(recorder.alerts.count == 1)
+    }
+
+    @Test func aSessionThatAlertsItsOwnWayOnlySaysWhenItNeedsMe() async {
+        let model = makeModel()
+        model.alertsWhenFinished = { $0.sessionID != "babysitter" }
+        model.receive(event(.promptSubmitted, session: "babysitter", name: "Babysit"))
+        model.receive(event(.turnEnded, session: "babysitter", after: 1))
+        model.receive(event(.needsInput, session: "babysitter", after: 2))
+        await model.settle()
+        #expect(recorder.alerts.map(\.title) == ["Babysit needs you"])
+    }
+
     @Test func keepsWhatAnAgentAskedForWhenTheNotificationFollows() {
         let model = makeModel()
         model.receive(event(.needsInput, activity: "Asking to use Bash: rm -rf build"))

@@ -637,9 +637,10 @@ review of a pull request.
 - It goes on when the user switches screens or closes the window.
 - Ask before a finished result, or a question the user hasn't answered, is
   deleted or replaced, since that can't be undone.
-- When it needs the user, it says so on the row and with a notification. It
-  never publishes anything, such as a push or a comment, that the user didn't
-  approve, and it shows exactly what it will publish.
+- When it needs the user, or its result is ready, it says so on the row and
+  with a notification. Clicking the notification shows the item.
+- It never publishes anything, such as a push or a comment, that the user
+  didn't approve, and it shows exactly what it will publish.
 
 ### Settings
 

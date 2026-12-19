@@ -23,6 +23,7 @@ final class ReviewsModel {
 
     /// Nil keeps everything in memory, for tests, which can also pass reviews to show.
     @ObservationIgnored let root: URL?
+    @ObservationIgnored private let alerts: (any AlertDelivering)?
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let locator: ClaudeLocator
     @ObservationIgnored private let workspace: ReviewWorkspace
@@ -37,6 +38,7 @@ final class ReviewsModel {
     init(
         root: URL?,
         clones: CloneFolders,
+        alerts: (any AlertDelivering)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fallbackDirectories: [String]? = nil,
         openTerminal: @escaping @MainActor (URL) -> Void = TerminalScript.open,
@@ -45,6 +47,7 @@ final class ReviewsModel {
     ) {
         self.root = root
         self.clones = clones
+        self.alerts = alerts
         self.environment = environment
         locator = ClaudeLocator(environment: environment, fallbackDirectories: fallbackDirectories)
         var gitEnvironment = environment
@@ -277,6 +280,10 @@ final class ReviewsModel {
         if status == 0 {
             review.status = .ready
             update(review)
+            if let alerts {
+                let alert = ReviewAlerts.ready(review)
+                track { await alerts.deliver([alert]) }
+            }
         } else {
             fail(&review, .agentFailed(status: status, detail: Self.lastLine(of: log)))
         }

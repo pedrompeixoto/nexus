@@ -11,6 +11,7 @@ import Testing
 struct ReviewsModelTests {
     private let fixture: GitFixture
     private let store = MemoryStore()
+    private let recorder = AlertRecorder()
     private let pr = PullRequest(
         id: "pr", number: 7, title: "Add b", url: URL(string: "https://github.com/acme/app/pull/7")!, repository: "acme/app",
         author: "someone", isDraft: false, updatedAt: Date(timeIntervalSince1970: 1)
@@ -77,6 +78,26 @@ struct ReviewsModelTests {
         // The branch, index, changes and refs are as they were.
         #expect(try cloneState() == before)
         #expect(model.clones.paths == ["acme/app": clone.path])
+    }
+
+    @Test func alertsWhenTheReviewIsReady() async throws {
+        try installClaude()
+        let model = model()
+        model.start(pr)
+        await model.settle()
+        #expect(recorder.alerts.count == 1)
+        let alert = try #require(recorder.alerts.first)
+        #expect(alert.title == "Review ready")
+        #expect(alert.subtitle == "acme/app #7")
+        #expect(alert.spokenText == "The review of app number 7 is ready")
+        #expect(ReviewAlerts.pullRequest(fromAlertURL: alert.url) == "pr")
+        #expect(AgentsModel.sessionKey(fromAlertURL: alert.url) == nil)
+    }
+
+    @Test func anAlertFindsItsPullRequestWhateverItsID() {
+        let id = "PR_kw+/D=&x y"
+        #expect(ReviewAlerts.pullRequest(fromAlertURL: ReviewAlerts.url(for: id)) == id)
+        #expect(ReviewAlerts.pullRequest(fromAlertURL: AgentsModel.alertURL(for: id)) == nil)
     }
 
     @Test func aPullRequestsHooksAndSkillsDontRun() async throws {
@@ -166,6 +187,7 @@ struct ReviewsModelTests {
         #expect(model["pr"]?.problem == .agentFailed(status: 3, detail: "Credit balance is too low"))
         #expect(model["pr"]?.fix == .openSession)
         #expect(model.notice?.problem == model["pr"]?.problem)
+        #expect(recorder.alerts.isEmpty)
         model.dismissNotice()
         #expect(model.notice == nil)
     }
@@ -305,7 +327,7 @@ struct ReviewsModelTests {
             store.set(try? JSONEncoder().encode(["acme/app": folder.path]), forKey: CloneFolders.key)
         }
         return ReviewsModel(
-            root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }),
+            root: reviewsRoot, clones: CloneFolders(store: store, chooseFolder: { repository, _ in choose(repository) }), alerts: recorder,
             environment: environment, fallbackDirectories: [], openTerminal: openTerminal
         )
     }
