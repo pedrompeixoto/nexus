@@ -4,13 +4,12 @@ import Testing
 
 /// Runs real Git against repositories in a temp folder, and a script in place
 /// of `claude` that writes down how it was run.
+/// One at a time, because many at once keep a small CI runner from the tests
+/// that measure time.
 @MainActor
 @Suite(.serialized)
 struct ReviewsModelTests {
-    private let root: URL
-    private let clone: URL
-    private let remote: URL
-    private let environment: [String: String]
+    private let fixture: GitFixture
     private let store = MemoryStore()
     private let recorder = AlertRecorder()
     private let pr = PullRequest(
@@ -18,48 +17,42 @@ struct ReviewsModelTests {
         author: "someone", isDraft: false, updatedAt: Date(timeIntervalSince1970: 1)
     )
 
+    private var root: URL { fixture.root }
+    private var clone: URL { fixture.clone }
+    private var remote: URL { fixture.remote }
+    private var environment: [String: String] { fixture.environment }
     private var reviewsRoot: URL { root.appendingPathComponent("reviews") }
     private var hookRan: URL { root.appendingPathComponent("hook-ran") }
 
-    init() throws {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-reviews-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: temp.appendingPathComponent("bin"), withIntermediateDirectories: true)
-        let physical = try #require(realpath(temp.path, nil))
-        root = URL(fileURLWithPath: String(cString: physical))
-        free(physical)
-        remote = root.appendingPathComponent("github.com/acme/app.git")
-        clone = root.appendingPathComponent("clone")
-        environment = [
-            "HOME": root.path, "PATH": "\(root.path)/bin:/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
-            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
-        ]
-
-        try git("init", "-q", "--bare", "-b", "main", remote.path, in: root)
-        try git("clone", "-q", remote.path, clone.path, in: root)
-        try write("one", to: clone.appendingPathComponent("a.txt"))
-        try write("The clone's skill", to: clone.appendingPathComponent(".claude/skills/review/SKILL.md"))
-        try git("add", ".", in: clone)
-        try git("commit", "-qm", "One", in: clone)
-        try git("push", "-q", "origin", "HEAD:main", in: clone)
+    private static let template = GitFixture.template("nexus-reviews-template") { fixture in
+        let clone = fixture.clone
+        try fixture.write("one", to: clone.appendingPathComponent("a.txt"))
+        try fixture.write("The clone's skill", to: clone.appendingPathComponent(".claude/skills/review/SKILL.md"))
+        try fixture.git(["add", "."], in: clone)
+        try fixture.git(["commit", "-qm", "One"], in: clone)
+        try fixture.git(["push", "-q", "origin", "HEAD:main"], in: clone)
 
         // The pull request, which also changes the skill and adds a Git hook.
-        let fork = root.appendingPathComponent("fork")
-        try git("clone", "-q", remote.path, fork.path, in: root)
-        try write("two", to: fork.appendingPathComponent("b.txt"))
-        try write("The pull request's skill", to: fork.appendingPathComponent(".claude/skills/review/SKILL.md"))
+        let fork = fixture.root.appendingPathComponent("fork")
+        try fixture.git(["clone", "-q", fixture.remote.path, fork.path], in: fixture.root)
+        try fixture.write("two", to: fork.appendingPathComponent("b.txt"))
+        try fixture.write("The pull request's skill", to: fork.appendingPathComponent(".claude/skills/review/SKILL.md"))
         let hook = fork.appendingPathComponent(".githooks/post-checkout")
-        try write("#!/bin/sh\ntouch '\(hookRan.path)'\n", to: hook)
+        try fixture.write("#!/bin/sh\ntouch \"$HOME/hook-ran\"\n", to: hook)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
-        try git("add", ".", in: fork)
-        try git("commit", "-qm", "Two", in: fork)
-        try git("push", "-q", "origin", "HEAD:refs/pull/7/head", in: fork)
+        try fixture.git(["add", "."], in: fork)
+        try fixture.git(["commit", "-qm", "Two"], in: fork)
+        try fixture.git(["push", "-q", "origin", "HEAD:refs/pull/7/head"], in: fork)
 
         // What the user has going on in their clone.
-        try git("config", "core.hooksPath", ".githooks", in: clone)
-        try git("checkout", "-q", "-b", "mine", in: clone)
-        try write("changed", to: clone.appendingPathComponent("a.txt"))
-        try write("new", to: clone.appendingPathComponent("untracked.txt"))
+        try fixture.git(["config", "core.hooksPath", ".githooks"], in: clone)
+        try fixture.git(["checkout", "-q", "-b", "mine"], in: clone)
+        try fixture.write("changed", to: clone.appendingPathComponent("a.txt"))
+        try fixture.write("new", to: clone.appendingPathComponent("untracked.txt"))
+    }
+
+    init() async throws {
+        fixture = try await GitFixture.copy(of: Self.template, name: "nexus-reviews")
     }
 
     // MARK: Reviewing
@@ -101,6 +94,49 @@ struct ReviewsModelTests {
         #expect(AgentsModel.sessionKey(fromAlertURL: alert.url) == nil)
     }
 
+    @Test func writesAReplyForEachFinding() async throws {
+        try installClaude()
+        let first = model()
+        first.start(pr)
+        await first.settle()
+        let finding = try #require(first["pr"]?.findings?.first)
+        #expect(first["pr"]?.findings?.count == 1)
+        #expect(finding.location == "b.txt:1")
+        #expect(finding.severity == .important)
+        #expect(finding.reply == "Say three.")
+        #expect(finding.status == .draft)
+        // An edit is kept between launches.
+        let run = try #require(first["pr"]?.runID)
+        first.update(finding.id, of: "pr", run: run) { $0.reply = "Say four." }
+        #expect(model()["pr"]?.findings?.first?.reply == "Say four.")
+        // One for a review that's gone changes nothing.
+        first.update(finding.id, of: "pr", run: UUID()) { $0.reply = "Say five." }
+        #expect(first["pr"]?.findings?.first?.reply == "Say four.")
+    }
+
+    @Test(arguments: ["exit 1", "echo nothing to see"])
+    func withoutDraftsTheReviewIsStillReady(drafting: String) async throws {
+        try installClaude(drafting: drafting)
+        let model = model()
+        model.start(pr)
+        await model.settle()
+        #expect(model["pr"]?.status == .ready)
+        #expect(model["pr"]?.findings?.map(\.reply) == ["Findings"])
+        #expect(recorder.alerts.count == 1)
+    }
+
+    @Test func aPostCutOffByQuittingCanBePostedAgainWithAWarning() async throws {
+        try installClaude()
+        let first = model()
+        first.start(pr)
+        await first.settle()
+        let review = try #require(first["pr"])
+        first.update(try #require(review.findings?.first?.id), of: "pr", run: review.runID) { $0.status = .posting }
+        let finding = try #require(model()["pr"]?.findings?.first)
+        #expect(finding.status == .draft)
+        #expect(finding.postError != nil)
+    }
+
     @Test func anAlertFindsItsPullRequestWhateverItsID() {
         let id = "PR_kw+/D=&x y"
         #expect(ReviewAlerts.pullRequest(fromAlertURL: ReviewAlerts.url(for: id)) == id)
@@ -119,6 +155,13 @@ struct ReviewsModelTests {
         let plugin = try #require(arguments.firstIndex(of: "--plugin-dir").map { arguments[$0 + 1] })
         let skill = try String(contentsOfFile: "\(plugin)/skills/review/SKILL.md", encoding: .utf8)
         #expect(skill == "The clone's skill")
+
+        // The hook does run in a checkout that allows it.
+        try git("fetch", "-q", "origin", "refs/pull/7/head", in: clone)
+        let allowed = root.appendingPathComponent("with-hooks")
+        try git("worktree", "add", "-q", "--detach", allowed.path, "FETCH_HEAD", in: clone)
+        try git("checkout", "-q", "--detach", "HEAD", in: allowed)
+        #expect(FileManager.default.fileExists(atPath: hookRan.path))
     }
 
     @Test func gitInTheReviewCantPush() async throws {
@@ -333,10 +376,14 @@ struct ReviewsModelTests {
     }
 
     /// Writes down how it was run next to its worktree, then runs `then`.
-    private func installClaude(then: String = "echo Findings") throws {
+    private func installClaude(
+        then: String = "echo Findings",
+        drafting: String = #"echo '{"structured_output":{"findings":[{"file":"b.txt","line":1,"severity":"important","problem":"Two","reply":"Say three."}]}}'"#
+    ) throws {
         let claude = root.appendingPathComponent("bin/claude")
         try write("""
             #!/bin/sh
+            case " $* " in *" --fork-session "*) cat > /dev/null; \(drafting); exit;; esac
             out="$(dirname "$PWD")"
             pwd > "$out/pwd"
             git rev-parse HEAD > "$out/head"
@@ -384,23 +431,11 @@ struct ReviewsModelTests {
     }
 
     private func write(_ text: String, to file: URL) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try text.write(to: file, atomically: true, encoding: .utf8)
+        try fixture.write(text, to: file)
     }
 
     @discardableResult
     private func git(_ arguments: String..., in folder: URL) throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = arguments
-        process.currentDirectoryURL = folder
-        process.environment = environment
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        try fixture.git(arguments, in: folder)
     }
 }

@@ -7,6 +7,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
     case startAgain
     case stop
     case openSession
+    case draftReplies
     case chooseFolder
     /// Deletes a finished review, so it asks.
     case remove
@@ -15,7 +16,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
     static func available(for review: Review?) -> [ReviewAction] {
         guard let review else { return [.start, .chooseFolder] }
         if review.isRunning { return [.stop] }
-        if review.status == .ready { return [.openSession, .startAgain, .remove] }
+        if review.status == .ready { return [.draftReplies, .openSession, .startAgain, .remove] }
         let others: [ReviewAction] = (review.canOpenSession ? [.openSession] : []) + [.start, .chooseFolder, .remove]
         let first: ReviewAction = switch review.fix {
         case .chooseFolder: .chooseFolder
@@ -25,10 +26,11 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         return [first] + others.filter { $0 != first }
     }
 
-    /// The single-key shortcuts of the list: r, t and x.
+    /// The single-key shortcuts of the list: r, d, t and x.
     static func action(for key: String, review: Review?) -> ReviewAction? {
         let candidates: [ReviewAction] = switch key {
         case "r": [.start, .startAgain]
+        case "d": [.draftReplies]
         case "t": [.openSession]
         case "x": [.stop, .remove]
         default: []
@@ -47,6 +49,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         case .startAgain: "Review Again"
         case .stop: "Stop Review"
         case .openSession: "Open Review in Terminal"
+        case .draftReplies: "Draft Replies"
         case .chooseFolder: "Choose Local Folder and Review…"
         case .remove: "Remove Review"
         }
@@ -58,6 +61,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         case .startAgain: "arrow.clockwise"
         case .stop: "stop.fill"
         case .openSession: "terminal"
+        case .draftReplies: "text.bubble"
         case .chooseFolder: "folder"
         case .remove: "trash"
         }
@@ -67,6 +71,7 @@ nonisolated enum ReviewAction: Hashable, Sendable {
         switch self {
         case .start, .startAgain: "r"
         case .openSession: "t"
+        case .draftReplies: "d"
         case .stop, .remove: "x"
         case .chooseFolder: nil
         }
@@ -89,14 +94,18 @@ enum ReviewPalette {
     /// Reviews of pull requests that left the list, such as merged ones. Only
     /// here can they still be opened or removed.
     static func otherReviews(
-        _ reviews: [Review], open: @escaping (Review) -> Void, remove: @escaping (Review) -> Void
+        _ reviews: [Review], draftReplies: @escaping (Review) -> Void, open: @escaping (Review) -> Void,
+        remove: @escaping (Review) -> Void
     ) -> [PaletteEntry] {
         reviews.sorted { $0.startedAt > $1.startedAt }.flatMap { review in
             let detail = "\(review.target.repository)#\(review.target.number)"
+            let draftEntry: [PaletteEntry] = review.status == .ready ? [
+                .action("reviews/\(review.id)/draft-replies", title: "Draft Replies", detail: detail, systemImage: "text.bubble") { draftReplies(review) },
+            ] : []
             let openEntry: [PaletteEntry] = review.canOpenSession ? [
                 .action("reviews/\(review.id)/open", title: "Open Review in Terminal", detail: detail, systemImage: "terminal") { open(review) },
             ] : []
-            return openEntry + [
+            return draftEntry + openEntry + [
                 .action(
                     "reviews/\(review.id)/remove", title: review.isRunning ? "Stop Review" : "Remove Review", detail: detail,
                     systemImage: review.isRunning ? "stop.fill" : "trash"

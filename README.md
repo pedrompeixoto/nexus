@@ -31,7 +31,9 @@ Each release explains how to install and open it. It needs macOS 27.
 
 GitHub Actions runs the token check and the unit tests, and packages the app,
 on every PR and every commit on `main`
-([`ci.yml`](.github/workflows/ci.yml)).
+([`ci.yml`](.github/workflows/ci.yml)). It skips that when only documentation
+changed in a PR, or when a commit on `main` has the very files that passed in
+its PR ([`needs_ci.sh`](.github/scripts/needs_ci.sh)).
 
 To release what's on `main`, open the
 [Release workflow](https://github.com/pedrompeixoto/nexus/actions/workflows/release.yml),

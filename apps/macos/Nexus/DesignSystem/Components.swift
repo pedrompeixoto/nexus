@@ -365,6 +365,70 @@ struct NexusTextField<Trailing: View>: View {
     }
 }
 
+/// Text of more than a line, such as a comment. It's as high as its text. esc
+/// leaves it.
+struct NexusTextEditor<ID: Hashable>: View {
+    let label: String
+    @Binding var text: String
+    var help: String?
+    let focus: FocusState<ID?>.Binding
+    let id: ID
+    let leave: () -> Void
+
+    private static var minLines: Int { 3 }
+    /// What the platform's text view adds on each side of a line.
+    private static var linePadding: CGFloat { NSTextContainer().lineFragmentPadding }
+
+    private var isFocused: Bool { focus.wrappedValue == id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(label)
+                .textStyle(.caption)
+                .foregroundStyle(Color.textSecondary)
+                .accessibilityHidden(true)
+            // The editor takes any height it gets, so the same text sets it. The
+            // space keeps a last line that's still empty.
+            ZStack(alignment: .topLeading) {
+                Text(" ").lineLimit(Self.minLines, reservesSpace: true)
+                Text(text + " ").fixedSize(horizontal: false, vertical: true)
+            }
+            .textStyle(.body)
+            .padding(.horizontal, Self.linePadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .overlay {
+                TextEditor(text: $text)
+                    .textStyle(.body)
+                    .foregroundStyle(Color.textPrimary)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .focused(focus, equals: id)
+                    .onKeyPress(.escape) {
+                        leave()
+                        return .handled
+                    }
+                    .accessibilityLabel(label)
+                    .accessibilityHint(help ?? "")
+            }
+            .padding(.horizontal, Spacing.md - Self.linePadding)
+            .padding(.vertical, Spacing.sm)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.md)
+                    .fill(Color.surface)
+                    .strokeBorder(isFocused ? Color.accent : Color.borderStrong, lineWidth: Size.border)
+            }
+            .focusRing(isFocused, radius: Radius.md)
+            if let help {
+                Text(help)
+                    .textStyle(.caption)
+                    .foregroundStyle(Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 /// Filters the list below it as the user types. The list's keys work from the
 /// field: ↑ ↓ ⌃p ⌃n and ↵. esc leaves it and keeps the text.
 struct NexusSearchField: View {

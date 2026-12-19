@@ -7,6 +7,8 @@ import Observation
 final class ReviewsModel {
     /// How long a stopped agent gets to exit before it's killed.
     static let stopGrace: Duration = .seconds(5)
+    /// Then the review is ready without the agent's drafts.
+    static let draftTimeout: Duration = .seconds(300)
 
     /// A problem to show above the list, with what fixes it.
     struct Notice: Equatable {
@@ -122,6 +124,8 @@ final class ReviewsModel {
         case .stop, .remove: remove(pr.id)
         case .openSession: openSession(pr.id)
         case .chooseFolder: chooseFolder(for: pr)
+        // A screen of its own.
+        case .draftReplies: break
         }
     }
 
@@ -252,7 +256,7 @@ final class ReviewsModel {
             )
             try writeSettings(to: command.settingsFile)
             let agent = try ReviewAgent.launch(
-                command, in: worktree,
+                claude, arguments: command.reviewArguments, prompt: command.prompt, in: worktree,
                 environment: ReviewCommand.environment(environment, path: locator.path),
                 output: directory.appendingPathComponent("review.md"),
                 log: directory.appendingPathComponent("claude.log")
@@ -265,7 +269,8 @@ final class ReviewsModel {
             let runID = review.runID
             track {
                 let status = await agent.exitStatus()
-                self.finish(runID, status: status, log: directory.appendingPathComponent("claude.log"))
+                let findings = status == 0 ? await self.draftReplies(runID, command: command, worktree: worktree, directory: directory) : nil
+                self.finish(runID, status: status, findings: findings, log: directory.appendingPathComponent("claude.log"))
             }
         } catch {
             fail(&review, .couldNotStart("Can't run \(claude.path): \(error.localizedDescription)"))
@@ -273,12 +278,57 @@ final class ReviewsModel {
         return root
     }
 
-    private func finish(_ runID: UUID, status: Int32, log: URL) {
+    /// Has the agent write a reply for each of its findings. Without them, the
+    /// review's own text has to do, so this never fails a review.
+    private func draftReplies(_ runID: UUID, command: ReviewCommand, worktree: URL, directory: URL) async -> [ReviewFinding]? {
+        guard reviews.values.contains(where: { $0.runID == runID && $0.status == .reviewing }) else { return nil }
+        let output = directory.appendingPathComponent("drafts.json")
+        if let agent = try? ReviewAgent.launch(
+            command.claude, arguments: command.draftArguments, prompt: ReviewCommand.draftPrompt, in: worktree,
+            environment: ReviewCommand.environment(environment, path: locator.path),
+            output: output, log: directory.appendingPathComponent("drafts.log")
+        ) {
+            agents[runID] = agent
+            let timeout = Task {
+                try await Task.sleep(for: Self.draftTimeout)
+                await agent.stop(grace: Self.stopGrace)
+            }
+            let status = await agent.exitStatus()
+            timeout.cancel()
+            if status == 0, let data = try? Data(contentsOf: output),
+               let findings = ReviewFinding.drafts(from: data, worktree: worktree.path) {
+                return findings
+            }
+        }
+        return Self.findings(inReviewOf: directory, worktree: worktree.path)
+    }
+
+    private static func findings(inReviewOf directory: URL, worktree: String) -> [ReviewFinding] {
+        let text = (try? String(contentsOf: directory.appendingPathComponent("review.md"), encoding: .utf8)) ?? ""
+        return ReviewFinding.drafts(fromReview: text, worktree: worktree)
+    }
+
+    /// For a review from before Nexus kept findings.
+    func loadFindings(of id: PullRequest.ID) {
+        guard var review = reviews[id], review.status == .ready, review.findings == nil, let directory = directory(for: review.runID) else { return }
+        review.findings = Self.findings(inReviewOf: directory, worktree: review.worktree ?? "")
+        update(review)
+    }
+
+    /// Does nothing if the review was removed or run again meanwhile.
+    func update(_ finding: ReviewFinding.ID, of id: PullRequest.ID, run: UUID, _ change: (inout ReviewFinding) -> Void) {
+        guard var review = reviews[id], review.runID == run, let index = review.findings?.firstIndex(where: { $0.id == finding }) else { return }
+        change(&review.findings![index])
+        if review != reviews[id] { update(review) }
+    }
+
+    private func finish(_ runID: UUID, status: Int32, findings: [ReviewFinding]?, log: URL) {
         agents[runID] = nil
         guard var review = reviews.values.first(where: { $0.runID == runID }), review.status == .reviewing else { return }
         review.finishedAt = now()
         if status == 0 {
             review.status = .ready
+            review.findings = findings
             update(review)
             if let alerts {
                 let alert = ReviewAlerts.ready(review)
@@ -363,6 +413,10 @@ final class ReviewsModel {
         for var review in list {
             // Nexus quit, or crashed, while it ran.
             if review.isRunning { review.status = .failed(.interrupted) }
+            for index in (review.findings ?? []).indices where review.findings?[index].status == .posting {
+                review.findings?[index].status = .draft
+                review.findings?[index].postError = "Nexus quit while it was posting this. Check the pull request first, since the comment may be there."
+            }
             reviews[review.id] = review
         }
         return reviews
@@ -401,10 +455,13 @@ nonisolated final class ReviewAgent: Sendable {
         self.exit = exit
     }
 
-    static func launch(_ command: ReviewCommand, in folder: URL, environment: [String: String], output: URL, log: URL) throws -> ReviewAgent {
+    /// The prompt goes in on standard input.
+    static func launch(
+        _ claude: URL, arguments: [String], prompt: String, in folder: URL, environment: [String: String], output: URL, log: URL
+    ) throws -> ReviewAgent {
         let process = Process()
-        process.executableURL = command.claude
-        process.arguments = command.reviewArguments
+        process.executableURL = claude
+        process.arguments = arguments
         process.currentDirectoryURL = folder
         process.environment = environment
         let manager = FileManager.default
@@ -427,7 +484,7 @@ nonisolated final class ReviewAgent: Sendable {
         }
         try process.run()
         let writer = input.fileHandleForWriting
-        try? writer.write(contentsOf: Data((command.prompt + "\n").utf8))
+        try? writer.write(contentsOf: Data((prompt + "\n").utf8))
         try? writer.close()
         let exit = Task {
             var iterator = exits.makeAsyncIterator()

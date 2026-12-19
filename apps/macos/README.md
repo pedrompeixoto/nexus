@@ -18,7 +18,7 @@ Without mise, from this folder:
 ```sh
 xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build build
 open build/Build/Products/Debug/Nexus.app
-xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -derivedDataPath build test
+scripts/test_app.sh
 ```
 
 Builds are signed to run locally, so no Apple developer team is needed.
@@ -111,6 +111,7 @@ every worktree shares.
 | `Nexus/Settings/` | The Settings window and its building blocks |
 | `NexusTests/` | Unit tests, with Swift Testing |
 | `scripts/run_app.py` | Runs the dev and QA copies of the app |
+| `scripts/test_app.sh` | Builds the tests and runs them in three copies of the app at the same time |
 | `scripts/package_app.sh` | Builds the Release configuration with a version and zips it. Builds from Xcode and the other tasks say 0.0.0 |
 | `scripts/next_version.sh` | Prints the version after the latest release tag, for the release form |
 | `scripts/release.sh` | Tags `main` as a new version, which GitHub Actions then builds and publishes |
@@ -237,7 +238,7 @@ finished review's session in Terminal, and x stops or removes it. The row's
 button, its context menu and the command palette do the same. The first review
 of a repo asks for its local clone, and Nexus remembers the folder. When a
 review is ready, Nexus alerts you in the chosen alert style, and clicking the
-notification selects its pull request.
+notification opens its draft replies.
 
 1. Nexus fetches the pull request's latest commit (`refs/pull/<number>/head`)
    into your clone and adds a separate worktree for it. Your branch, index and
@@ -246,9 +247,19 @@ notification selects its pull request.
    clone's `.claude/` if there is one, otherwise `/code-review`. The pull
    request's own copy of the skill isn't used, since it could change what the
    review does.
-3. The session, its output and the worktree stay in
+3. In a copy of that session, Claude then writes a reply for each finding. If
+   that fails, the review's own text is the draft.
+4. The session, its output and the worktree stay in
    `~/Library/Application Support/Nexus/Reviews/` until you remove the review.
-   Nothing goes to GitHub.
+   Nothing goes to GitHub until you post a reply.
+
+d opens the finished review's draft replies: each finding with a reply to edit
+(↵), post (⌘↵) or skip (s). Nexus posts exactly the text on screen, with your
+`gh` login, on the finding's line. GitHub only takes comments on lines that are
+part of the changes, so others go on the file, or on the pull request if the
+file isn't part of them either, and then start with the file and line. Below
+each reply it says which. Edits, posts and skips are kept until you remove the
+review, and Nexus warns you if the pull request has new commits since.
 
 The files in a pull request aren't trusted, so `ReviewCommand` limits the agent:
 
