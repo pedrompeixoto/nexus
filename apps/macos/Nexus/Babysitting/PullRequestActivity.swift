@@ -4,8 +4,13 @@ import Foundation
 /// latest comments, with whether it's still open.
 nonisolated struct PullRequestActivity: Equatable, Sendable {
     struct FailedCheck: Equatable, Sendable {
+        /// How GitHub says that a check run or a status failed. A cancelled one didn't.
+        static let states: Set = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"]
+
         let name: String
         let url: URL?
+        /// When it failed.
+        var date: Date?
 
         /// The GitHub Actions run, for its log. Other CI only has the link.
         var run: String? { url?.path().firstMatch(of: /\/actions\/runs\/([0-9]+)/).map { String($0.1) } }
@@ -176,8 +181,8 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
           commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checksAfter) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              ... on CheckRun { name conclusion detailsUrl }
-              ... on StatusContext { context state targetUrl }
+              ... on CheckRun { name conclusion detailsUrl completedAt }
+              ... on StatusContext { context state targetUrl createdAt }
             }
           } } } } }
           comments(last: 50) { nodes { fullDatabaseId author { login } body url createdAt } }
@@ -221,12 +226,16 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
             let context: String?
             let state: String?
             let targetUrl: String?
+            let completedAt: Date?
+            let createdAt: Date?
 
             var failure: PullRequestActivity.FailedCheck? {
-                guard ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"].contains(conclusion ?? state ?? ""),
+                guard PullRequestActivity.FailedCheck.states.contains(conclusion ?? state ?? ""),
                       let name = name ?? context
                 else { return nil }
-                return PullRequestActivity.FailedCheck(name: name, url: (detailsUrl ?? targetUrl).flatMap(URL.init(string:)))
+                return PullRequestActivity.FailedCheck(
+                    name: name, url: (detailsUrl ?? targetUrl).flatMap(URL.init(string:)), date: completedAt ?? createdAt
+                )
             }
         }
         struct Comment: Decodable, Sendable {

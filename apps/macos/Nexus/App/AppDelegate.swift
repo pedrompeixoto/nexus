@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let checkWatcher: CheckWatcher
     let dotfilesSettings: DotfilesSettings
     let dotfiles: DotfilesModel
     let navigation = AppNavigation()
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let agentPreferences = AgentPreferences()
     let terminals = TerminalSettings()
     private var watching: Task<Void, Never>?
+    private var watchingChecks: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
     private var babysitting: Task<Void, Never>?
     private var reviewing: Task<Void, Never>?
@@ -28,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alertSettings = AlertSettings()
         notifier = Notifier(settings: alertSettings)
         commentWatcher = CommentWatcher(notifier: notifier)
+        checkWatcher = CheckWatcher(notifier: notifier)
         dotfilesSettings = DotfilesSettings()
         dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
@@ -53,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !NexusApp.isRunningTests else { return }
         UNUserNotificationCenter.current().delegate = self
         watching = Task { await commentWatcher.run() }
+        watchingChecks = Task { await checkWatcher.run() }
         Task { await pullRequests.refresh() }
         Task { await notifier.refreshPermission() }
         agentConnection.installer.refreshIfInstalled()
@@ -71,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         watching?.cancel()
+        watchingChecks?.cancel()
         trackingAgents?.cancel()
         babysitting?.cancel()
         reviewing?.cancel()

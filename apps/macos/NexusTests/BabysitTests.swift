@@ -108,9 +108,9 @@ struct PullRequestActivityTests {
 
     @Test func readsFailedChecksAndOtherPeoplesComments() async throws {
         let transport = FakeTransport(json: Self.json(checks: """
-            {"name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/me/app/actions/runs/55/job/99"},
+            {"name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/me/app/actions/runs/55/job/99", "completedAt": "2026-01-05T00:00:00Z"},
             {"name": "lint", "conclusion": "SUCCESS", "detailsUrl": null}, {"name": "slow", "conclusion": null, "detailsUrl": null},
-            {"context": "ci/other", "state": "ERROR", "targetUrl": "https://ci.example.com/1"}
+            {"context": "ci/other", "state": "ERROR", "targetUrl": "https://ci.example.com/1", "createdAt": "2026-01-06T00:00:00Z"}
             """))
         let loader = GitHubPullRequestActivity(tokenProvider: FakeTokenProvider(), client: GitHubClient(transport: transport))
         let activity = try await loader.activity(of: 7, in: "acme/app")
@@ -118,6 +118,7 @@ struct PullRequestActivityTests {
         #expect(activity.commit == "c1" && activity.branch == "fix" && activity.headRepository == "me/app")
         #expect(activity.failedChecks.map(\.name) == ["test", "ci/other"])
         #expect(activity.failedChecks.map(\.run) == ["55", nil])
+        #expect(activity.failedChecks.map(\.date) == [date("2026-01-05T00:00:00Z"), date("2026-01-06T00:00:00Z")])
         #expect(activity.comments.map(\.key) == ["review-11", "review_comment-20", "comment-9007199254740993"])
         #expect(activity.comments.map(\.author) == ["ghost", "ann", "sam"])
         #expect(activity.comments.map(\.requestsChanges) == [true, false, false])

@@ -53,12 +53,13 @@ struct RenderSnapshots {
                     tokenProvider: CountingTokenProvider(),
                     client: GitHubClient(transport: FakeTransport(json: "[]"))
                 )
+                let checkWatcher = CheckWatcher(notifier: notifier, loader: FakeChecks(), activity: FakeActivity())
                 let dotfiles = DotfilesSettings(store: MemoryStore(), home: DotfilesRenderState.home)
                 dotfiles.repositoryURL = url
                 dotfiles.folder = path
                 dotfiles.setupScript = script
                 let view = SettingsView(
-                    alertSettings: settings, notifier: notifier, commentWatcher: watcher, dotfilesSettings: dotfiles,
+                    alertSettings: settings, notifier: notifier, commentWatcher: watcher, checkWatcher: checkWatcher, dotfilesSettings: dotfiles,
                     agentConnection: try AgentFixtures.connection(.missing), agents: AgentFixtures.model(),
                     agentPreferences: AgentFixtures.preferences(), terminals: .fake(installed: TerminalApp.supported)
                 ).ignoresSafeArea()
@@ -89,9 +90,11 @@ struct RenderSnapshots {
                     client: GitHubClient(transport: FakeTransport(json: "[]"))
                 )
                 await watcher.check()
+                let checkWatcher = CheckWatcher(notifier: notifier, loader: FakeChecks(error: error), activity: FakeActivity())
+                await checkWatcher.check()
                 // The render window has a full-size content view; a Settings window's title bar sits above its content.
                 let view = SettingsView(
-                    alertSettings: settings, notifier: notifier, commentWatcher: watcher,
+                    alertSettings: settings, notifier: notifier, commentWatcher: watcher, checkWatcher: checkWatcher,
                     dotfilesSettings: DotfilesSettings(store: MemoryStore()),
                     agentConnection: try AgentFixtures.connection(.connected), agents: AgentFixtures.model(),
                     agentPreferences: AgentFixtures.preferences(), terminals: .fake(installed: TerminalApp.supported)

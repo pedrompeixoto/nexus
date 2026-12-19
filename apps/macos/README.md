@@ -103,6 +103,7 @@ every worktree shares.
 | `Nexus/Babysitting/` | Sessions that watch your pull requests: what's new on GitHub, the restricted `claude` command with its scripts, and their state |
 | `Nexus/Notifications/` | The alert style setting and the notifier, for any feature that alerts |
 | `Nexus/CommentNotifications/` | Watches GitHub for new PR comments and turns them into alerts |
+| `Nexus/CheckNotifications/` | Watches your PRs on GitHub for failed CI and turns it into alerts |
 | `Nexus/Dotfiles/` | The Dotfiles view, its settings and the clone, pull and setup run |
 | `Nexus/Agents/` | The Agents view, Nexus's agent event format, the Claude Code adapter, the event socket and the `settings.json` hooks |
 | `Nexus/Agents/Telemetry/` | Receives Claude Code's telemetry and adds it up by session |
@@ -389,6 +390,15 @@ Your own comments and anything from before launch never notify. More than
 three new comments in one check become one summary, such as "5 new comments on
 3 PRs". Clicking a notification opens the comment on GitHub; the summary opens
 github.com/notifications. Nexus never marks notifications as read.
+
+It also notifies you when CI fails on an open PR that you opened or that's
+assigned to you. Once a minute it searches for those PRs, the 100 updated last,
+and counts their checks by state, so a cancelled run doesn't count as a
+failure. A PR with a failed check is then looked up for the names. It notifies
+once per commit, and again only if CI passed in between. A commit that already
+had a failure when Nexus started doesn't notify. More than three PRs in one
+check become one summary. Clicking a notification opens the PR's checks; the
+summary opens github.com/pulls.
 
 Settings has the **Alert style**: Beep (a banner and a sound), Speak (a banner
 read aloud with the Spoken Content voice) or Silent (a banner only). Beep is

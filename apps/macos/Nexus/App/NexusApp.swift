@@ -34,6 +34,7 @@ struct NexusApp: App {
                 alertSettings: appDelegate.alertSettings,
                 notifier: appDelegate.notifier,
                 commentWatcher: appDelegate.commentWatcher,
+                checkWatcher: appDelegate.checkWatcher,
                 dotfilesSettings: appDelegate.dotfilesSettings,
                 agentConnection: appDelegate.agentConnection,
                 agents: appDelegate.agents,
