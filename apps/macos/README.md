@@ -358,8 +358,9 @@ agent match your terminal. Git uses your own Git setup and SSH keys, with
 `GIT_TERMINAL_PROMPT=0` and no input, so nothing waits for a password: a
 script that asks for input or `sudo` fails and shows its output. The view
 shows each step, the live output and the result, including the step that
-failed and its exit status. The output stays until the next run; the last
-run's result and time are kept between launches.
+failed and its exit status. The output stays until the next run, and the
+newest 10,000 lines of it are kept; the last run's result and time are kept
+between launches.
 
 ## Comment notifications
 

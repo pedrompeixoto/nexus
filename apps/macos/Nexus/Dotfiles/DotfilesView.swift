@@ -275,6 +275,12 @@ private struct DotfilesOutput: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if let notice = model.log.droppedNotice {
+                        Text(notice)
+                            .textStyle(.caption)
+                            .foregroundStyle(Color.textSecondary)
+                            .padding(.bottom, Spacing.sm)
+                    }
                     ForEach(model.log.lines) { line in
                         Text(verbatim: line.kind == .command ? "$ \(line.text)" : line.text.isEmpty ? " " : line.text)
                             .textStyle(.code)
@@ -286,7 +292,7 @@ private struct DotfilesOutput: View {
                 .textSelection(.enabled)
                 .padding(Spacing.md)
             }
-            .onChange(of: model.log.lines.count) { _, _ in
+            .onChange(of: model.log.lines.last?.id) { _, _ in
                 if let last = model.log.lines.last { proxy.scrollTo(last.id, anchor: .bottom) }
             }
             .onAppear {
