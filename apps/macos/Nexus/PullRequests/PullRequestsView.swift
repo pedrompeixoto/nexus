@@ -8,6 +8,7 @@ struct PullRequestsView: View {
     @FocusState private var listFocused: Bool
     /// Its own, since the list's is still set while this replaces the list.
     @FocusState private var noMatchesFocused: Bool
+    @FocusState private var searchFocused: Bool
     @State private var listHasFocus = false
     @State private var keys = ListKeys()
     @State private var copiedLink = false
@@ -23,13 +24,17 @@ struct PullRequestsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if model.hasLoaded { filterBar }
+            if model.hasLoaded { searchBar }
             Rectangle()
                 .fill(Color.border)
                 .frame(height: Size.border)
             content
         }
         .task { await model.loadIfNeeded() }
+        .task(id: model.query.gitHubText) {
+            guard model.query.isActive, (try? await Task.sleep(for: Self.searchDelay)) != nil else { return }
+            await model.findMatches()
+        }
         .focusedSceneValue(\.refresh, ViewAction(perform: refresh))
         .focusedSceneValue(\.copyLink, model.selectedPullRequest.map { pr in ViewAction { copyLink(pr) } })
         .paletteSource("pullRequests", screen: .pullRequests, actions: {
@@ -40,21 +45,36 @@ struct PullRequestsView: View {
                 retryPage: loadPage,
                 open: open,
                 copyLink: copyLink
+            ) + PullRequestPalette.searchActions(
+                isSearching: model.query.isActive, focus: { searchFocused = true }, clear: { model.search(for: "") }
             ) + PullRequestPalette.filterActions(
                 model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
             )
         })
         .onChange(of: showsFilters) { _, shows in
-            guard !shows else { return }
-            if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
+            if !shows { focusContent() }
         }
     }
 
-    private var filterBar: some View {
-        PullRequestFilterBar(
-            filters: model.filters, showsFilters: $showsFilters, toggle: model.toggle,
-            clearGroup: { model.clearFilters(in: $0) }, clear: { model.clearFilters() }
-        )
+    /// How long typing pauses before GitHub is searched.
+    private static let searchDelay = Duration.milliseconds(300)
+
+    private var searchBar: some View {
+        HStack(spacing: Spacing.sm) {
+            NexusSearchField(
+                label: "Search pull requests",
+                text: Binding { model.query.text } set: { model.search(for: $0) },
+                isFocused: $searchFocused,
+                perform: { perform($0) },
+                leave: focusContent
+            )
+            .frame(maxWidth: Size.rowTitle)
+            .layoutPriority(1)
+            PullRequestFilterBar(
+                filters: model.filters, showsFilters: $showsFilters, toggle: model.toggle,
+                clearGroup: { model.clearFilters(in: $0) }, clear: { model.clearFilters() }
+            )
+        }
         .padding(.horizontal, Spacing.xxl)
         .padding(.bottom, Spacing.lg)
     }
@@ -68,6 +88,10 @@ struct PullRequestsView: View {
             copiedLink: copiedLink,
             refresh: refresh
         )
+    }
+
+    private func focusContent() {
+        if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
     }
 
     @ViewBuilder private var content: some View {
@@ -86,12 +110,15 @@ struct PullRequestsView: View {
                 if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
                 } else if model.hasNoMatches {
-                    NoMatchingPullRequestsState(filters: model.filters) { model.clearFilters() }
+                    NoMatchingPullRequestsState(
+                        query: model.query, filters: model.filters,
+                        clearSearch: { model.search(for: "") }, clearFilters: { model.clearFilters() }
+                    )
                         .focusable()
                         .focused($noMatchesFocused)
                         .focusEffectDisabled()
-                        .onKeyPress(phases: .down) { handleFilterKey($0) }
-                        .onAppear { noMatchesFocused = true }
+                        .onKeyPress(phases: .down) { handleSearchKey($0) }
+                        .onAppear { if !searchFocused { noMatchesFocused = true } }
                 } else {
                     list
                 }
@@ -107,6 +134,11 @@ struct PullRequestsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private struct Shown: Equatable {
+        let query: PullRequestQuery
+        let sections: ScrollPlace.Sections
     }
 
     private var list: some View {
@@ -129,14 +161,19 @@ struct PullRequestsView: View {
             } action: { _, visible in
                 place.visible = visible
             }
-            .onChange(of: sections) { old, new in
-                if let offset = place.sectionsWillChange(from: old, to: new) { scrollPosition.scrollTo(y: offset) }
+            .onChange(of: Shown(query: model.query, sections: sections)) { old, new in
+                if new.query.isActive, new.query != old.query {
+                    // A new search starts at its first match, which is selected.
+                    if let offset = place.goToTop() { scrollPosition.scrollTo(y: offset) }
+                } else if let offset = place.sectionsWillChange(from: old.sections, to: new.sections) {
+                    scrollPosition.scrollTo(y: offset)
+                }
             }
             .focusable()
             .focused($listFocused)
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
-            .onAppear { listFocused = true }
+            .onAppear { if !searchFocused { listFocused = true } }
             .onDisappear { model.place = place.mark(in: sections) }
         }
     }
@@ -204,11 +241,13 @@ struct PullRequestsView: View {
         }
     }
 
-    private func handleFilterKey(_ press: KeyPress) -> KeyPress.Result {
+    private func handleSearchKey(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
-        switch press.characters {
-        case "f": showsFilters = true
-        case "F": model.clearFilters()
+        switch (press.key, press.characters) {
+        case (_, "/"): searchFocused = true
+        case (.escape, _) where model.query.isActive, (_, "h") where model.query.isActive: model.search(for: "")
+        case (_, "f"): showsFilters = true
+        case (_, "F"): model.clearFilters()
         default: return .ignored
         }
         return .handled
@@ -216,7 +255,7 @@ struct PullRequestsView: View {
 
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
-        if handleFilterKey(press) == .handled { return .handled }
+        if handleSearchKey(press) == .handled { return .handled }
         // Then a button in the list has focus, and ↵ is for that.
         if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
@@ -236,7 +275,8 @@ struct PullRequestsView: View {
         }
     }
 
-    private func perform(_ command: ListCommand, proxy: ScrollViewProxy) {
+    /// The search field has no proxy, which is only for a list that isn't laid out yet.
+    private func perform(_ command: ListCommand, proxy: ScrollViewProxy? = nil) {
         switch command {
         case .up: model.moveSelection(by: -1)
         case .down: model.moveSelection(by: 1)
@@ -255,7 +295,7 @@ struct PullRequestsView: View {
         switch place.show(selection, in: sections) {
         case .inView: break
         case let .scroll(offset): scrollPosition.scrollTo(y: offset)
-        case .unknown: proxy.scrollTo(selection)
+        case .unknown: proxy?.scrollTo(selection)
         }
     }
 
@@ -410,7 +450,7 @@ private struct PullRequestSectionView: View {
 
             VStack(spacing: 0) {
                 if state.rows.isEmpty, state.uncheckedCount == 0, !state.needsPage {
-                    Text(state.isFiltered && state.list?.rows.isEmpty == false ? "None match the filters." : section.emptyText)
+                    Text(state.isFiltered && state.list?.rows.isEmpty == false ? "No matches." : section.emptyText)
                         .textStyle(.body)
                         .foregroundStyle(Color.textSecondary)
                         .padding(.horizontal, Spacing.md)

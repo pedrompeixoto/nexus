@@ -524,13 +524,33 @@ whole list can take more than a second to load.
 - A list may show the rows saved from the last launch while it loads. Say that
   they're saved, and how old they are, until the fresh rows replace them.
 
+### Search
+
+Find one item in a list, such as a pull request by its title or number.
+
+| Part | Spec |
+| --- | --- |
+| Field | A [text field](#text-field) with a search icon, no visible label and up to `size.row-title` wide, above the list at its leading edge. [Filters](#filters) come after it |
+| Trailing | A `/` hint while the field is empty and unfocused. With text in it, an icon button that clears it |
+| No matches | Says what was searched for, with a primary "Clear search" button and its `esc` hint. With filters on, "Clear filters" is next to it |
+
+- Loaded rows filter as the user types, within 100 ms. Each word has to be
+  somewhere in the row, in any order, and case and accents don't matter.
+- Also find rows that aren't loaded. A [paged list](#paged-list) keeps loading
+  pages until the matches fill the view, and its count says "3 so far".
+- Search and filters work together, and both have to match.
+- The first match is selected. From the field, ↑ ↓ and ⌃p ⌃n move the
+  selection and ↵ opens it.
+- esc leaves the field and keeps the text. A second esc clears the search.
+- The search isn't kept between launches.
+
 ### Filters
 
 Narrow a list to what needs action, such as pull requests by CI status.
 
 | Part | Spec |
 | --- | --- |
-| Filter button | A secondary [button](#button) with an icon and an `f` hint, above the list at its leading edge |
+| Filter button | A secondary [button](#button) with an icon and an `f` hint, above the list at its leading edge, after the [search](#search) |
 | Choices | A popover, `size.row-title` wide, with a `font.style.caption` weight 600 `color.text-secondary` heading for each group and the platform's checkboxes in `size.control` rows. The current one uses the selected state of a [list row](#list-row) |
 | Active filters | Next to the button, a compact secondary button for each group, such as "CI: Failing or Pending ×", which removes it. If they don't fit, "2 filters" |
 | Clear | A compact plain button with an `F` hint, after the active filters |

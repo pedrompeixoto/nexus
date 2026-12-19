@@ -365,6 +365,70 @@ struct NexusTextField<Trailing: View>: View {
     }
 }
 
+/// Filters the list below it as the user types. The list's keys work from the
+/// field: ↑ ↓ ⌃p ⌃n and ↵. esc leaves it and keeps the text.
+struct NexusSearchField: View {
+    let label: String
+    @Binding var text: String
+    let isFocused: FocusState<Bool>.Binding
+    let perform: (ListCommand) -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Color.textSecondary)
+                .frame(width: Size.icon, height: Size.icon)
+                .accessibilityHidden(true)
+            TextField(label, text: $text, prompt: Text(label).foregroundStyle(Color.textSecondary))
+                .textFieldStyle(.plain)
+                .textStyle(.body)
+                .foregroundStyle(Color.textPrimary)
+                .autocorrectionDisabled()
+                .focused(isFocused)
+                .onKeyPress(phases: [.down, .repeat], action: handleKey)
+                .onSubmit { perform(.open) }
+                .onExitCommand(perform: leave)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark")
+                        .frame(width: Size.icon, height: Size.icon)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.textSecondary)
+                .help("Clear the search")
+                .accessibilityLabel("Clear the search")
+            } else if !isFocused.wrappedValue {
+                ShortcutHint("/")
+            }
+        }
+        .padding(.leading, Spacing.sm)
+        .padding(.trailing, Spacing.xs)
+        .frame(height: Size.control)
+        .background {
+            RoundedRectangle(cornerRadius: Radius.md)
+                .fill(Color.surface)
+                .strokeBorder(isFocused.wrappedValue ? Color.accent : Color.borderStrong, lineWidth: Size.border)
+        }
+        .focusRing(isFocused.wrappedValue, radius: Radius.md)
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused.wrappedValue = true }
+    }
+
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        let isControl = press.modifiers.contains(.control)
+        switch press.key {
+        case .upArrow: perform(.up)
+        case .downArrow: perform(.down)
+        case "p" where isControl: perform(.up)
+        case "n" where isControl: perform(.down)
+        default: return .ignored
+        }
+        return .handled
+    }
+}
+
 extension NexusTextField where Trailing == EmptyView {
     init(label: String, text: Binding<String>, placeholder: String = "", monospaced: Bool = false, help: String? = nil, error: String? = nil) {
         self.init(label: label, text: text, placeholder: placeholder, monospaced: monospaced, help: help, error: error) { EmptyView() }
