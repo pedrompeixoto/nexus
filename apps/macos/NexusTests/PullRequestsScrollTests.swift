@@ -116,6 +116,31 @@ struct PullRequestsScrollTests {
         try await harness.wait { harness.model.selection == "i1" }
     }
 
+    @Test func theKeyboardReviews() async throws {
+        let rows = makePullRequests("i", 3)
+        // Without claude, a review fails at once.
+        let reviews = ReviewsModel(
+            root: nil, store: MemoryStore(), environment: ["PATH": "/nonexistent", "HOME": "/nonexistent"], fallbackDirectories: [],
+            showing: [ReviewFixtures.review(.ready, of: rows[1])]
+        )
+        let harness = try await Harness(FakeLoader(involved: rows, pageSize: 12), reviews: reviews)
+        try await harness.waitForNothingMore()
+        harness.press("r", keyCode: 15)
+        try await harness.wait { reviews.notice?.problem == .claudeMissing }
+        #expect(reviews["i0"]?.problem == .claudeMissing)
+        try await harness.waitForNothingMore()
+        harness.press("x", keyCode: 7)
+        try await harness.wait { reviews["i0"] == nil }
+        #expect(reviews.notice == nil)
+
+        // A finished one only goes after asking.
+        harness.press("j", keyCode: 38)
+        try await harness.wait { harness.model.selection == "i1" }
+        harness.press("x", keyCode: 7)
+        try await harness.wait { harness.isAsking }
+        #expect(reviews["i1"]?.status == .ready)
+    }
+
     @Test func aFailedPageWaitsForARetry() async throws {
         let loader = FakeLoader(involved: makePullRequests("i", 30), pageSize: 12)
         let harness = try await Harness(loader)
@@ -540,13 +565,14 @@ private struct Screens: View {
     }
 
     let model: PullRequestsModel
+    let reviews: ReviewsModel
     let shown: Shown
 
     /// The window keeps its size, as the app's detail column does.
     var body: some View {
         Group {
             if shown.list {
-                PullRequestsView(model: model)
+                PullRequestsView(model: model, reviews: reviews)
             } else {
                 Text("Another screen")
             }
@@ -565,7 +591,9 @@ private final class Harness {
     private var offsets: [CGFloat] = []
     private var scrolling: (any NSObjectProtocol)?
 
-    init(_ loader: FakeLoader, displayScale: CGFloat = 1) async throws {
+    init(
+        _ loader: FakeLoader, displayScale: CGFloat = 1, reviews: ReviewsModel = ReviewsModel(root: nil, store: MemoryStore())
+    ) async throws {
         self.loader = loader
         model = PullRequestsModel(loader: loader)
         await model.refresh()
@@ -577,7 +605,7 @@ private final class Harness {
         )
         window.displayScale = displayScale
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Screens(model: model, shown: shown))
+        window.contentView = NSHostingView(rootView: Screens(model: model, reviews: reviews, shown: shown))
         window.makeKeyAndOrderFront(nil)
         try await wait { self.contentHeight > 0 }
         observeScrolling()
@@ -730,6 +758,8 @@ private final class Harness {
     func scrollToEnd() {
         scroll(to: contentHeight - viewportHeight)
     }
+
+    var isAsking: Bool { window.attachedSheet != nil }
 
     /// A text field has focus.
     var isTyping: Bool { window.firstResponder is NSText }

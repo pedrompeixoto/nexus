@@ -226,6 +226,7 @@ enum AgentFixtures {
     static func shell(
         selection: SidebarItem = .agents,
         pullRequests: PullRequestsModel = PullRequestsModel(loader: FakeLoader()),
+        reviews: ReviewsModel = ReviewsModel(root: nil, store: MemoryStore()),
         dotfiles: DotfilesModel = RenderSnapshots.unconfiguredDotfiles(),
         agents: AgentsModel = model(),
         connection: AgentConnection? = nil,
@@ -234,6 +235,7 @@ enum AgentFixtures {
         AppShell(
             navigation: AppNavigation(selection: selection),
             pullRequests: pullRequests,
+            reviews: reviews,
             dotfiles: dotfiles,
             agents: agents,
             agentConnection: connection ?? (try! Self.connection(.connected)),
@@ -444,6 +446,33 @@ extension RenderSnapshots {
         }
     }
 
+    @Test func renderLocalReviews() async throws {
+        let folder = try #require(RenderOutput.directory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let rows = Fixtures.mine + Fixtures.involved
+        let failures: [(String, ReviewProblem)] = [
+            ("claude", .claudeMissing), ("folder", .folderMissing(path: "/Users/example/Projects/platform-api")),
+            ("agent", .agentFailed(status: 1, detail: "API Error: Connection lost.")),
+        ]
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for (name, problem) in failures {
+                let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
+                await model.refresh()
+                let reviews = ReviewsModel(root: nil, store: MemoryStore(), showing: [
+                    ReviewFixtures.review(.ready, of: rows[0]), ReviewFixtures.review(.failed(problem), of: rows[1]),
+                    ReviewFixtures.review(.reviewing, of: rows[3]),
+                ])
+                reviews.showProblem(of: rows[1].id)
+                model.selection = rows[name == "agent" ? 0 : 1].id
+                let size = name == "folder" ? CGSize(width: 760, height: Self.windowSize.height) : Self.windowSize
+                let png = try await render(
+                    AgentFixtures.shell(selection: .pullRequests, pullRequests: model, reviews: reviews), appearance: appearance, size: size
+                )
+                try png.write(to: folder.appendingPathComponent("reviews-\(name)-\(mode).png"))
+            }
+        }
+    }
+
     /// In the narrowest window, where long titles leave no room for the labels
     /// of the widest badges.
     @Test func renderNarrowPullRequests() async throws {
@@ -453,7 +482,7 @@ extension RenderSnapshots {
             let model = PullRequestsModel(loader: FakeLoader(mine: Fixtures.mine, involved: Fixtures.involved, statuses: Fixtures.statuses))
             await model.refresh()
             model.selection = Fixtures.selectedID
-            let list = NSHostingController(rootView: PullRequestsView(model: model))
+            let list = NSHostingController(rootView: PullRequestsView(model: model, reviews: ReviewsModel(root: nil, store: MemoryStore())))
                 .sizeThatFits(in: CGSize(width: 1, height: Self.windowSize.height)).width
             let size = CGSize(width: (Size.sidebar + Size.border + list).rounded(.up), height: Self.windowSize.height)
             let png = try await render(AgentFixtures.shell(selection: .pullRequests, pullRequests: model), appearance: appearance, size: size)

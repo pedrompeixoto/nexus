@@ -19,6 +19,11 @@ struct PullRequestsWidthTests {
             let row = Self.row(Self.pullRequest(isDraft: true), status)
             #expect(Self.minWidth(row) <= card, "A row with \(String(describing: status))")
             #expect(Self.width(of: row, proposed: card) == card, "A row with \(String(describing: status))")
+            for review in ReviewFixtures.all {
+                var row = row
+                row.review = review
+                #expect(Self.minWidth(row) <= card, "A row with \(String(describing: status)) and a review that's \(review.status)")
+            }
         }
     }
 
@@ -94,7 +99,7 @@ struct PullRequestsWidthTests {
         let loader = FakeLoader(mine: [makePullRequest("m0", updated: 10000)], involved: [makePullRequest("i0", updated: 10000)], pageSize: 25)
         let model = PullRequestsModel(loader: loader)
         await model.refresh()
-        return minWidth(PullRequestsView(model: model))
+        return minWidth(PullRequestsView(model: model, reviews: ReviewsModel(root: nil, store: MemoryStore())))
     }
 
     /// Nil is a status that's still loading.

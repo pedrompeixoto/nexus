@@ -3,21 +3,32 @@ import SwiftUI
 
 struct PullRequestsView: View {
     let model: PullRequestsModel
+    let reviews: ReviewsModel
 
     @Environment(\.paletteRegistry) private var palette
+    /// The list, or the message in its place when nothing matches.
     @FocusState private var listFocused: Bool
-    /// Its own, since the list's is still set while this replaces the list.
-    @FocusState private var noMatchesFocused: Bool
     @FocusState private var searchFocused: Bool
     @State private var listHasFocus = false
     @State private var keys = ListKeys()
     @State private var copiedLink = false
     @State private var showsFilters = false
+    @State private var confirmation: Confirmation?
     @State private var scrollPosition = ScrollPosition()
     @State private var place: ScrollPlace
+    /// A row to scroll to that isn't laid out yet, so its place isn't known.
+    @State private var rowToReveal: PullRequest.ID?
 
-    init(model: PullRequestsModel) {
+    /// Before a finished review goes, since that can't be undone.
+    private struct Confirmation {
+        let title: String
+        let button: String
+        let confirm: () -> Void
+    }
+
+    init(model: PullRequestsModel, reviews: ReviewsModel) {
         self.model = model
+        self.reviews = reviews
         _place = State(initialValue: ScrollPlace(returningTo: model.place))
     }
 
@@ -49,10 +60,64 @@ struct PullRequestsView: View {
                 isSearching: model.query.isActive, focus: { searchFocused = true }, clear: { model.search(for: "") }
             ) + PullRequestPalette.filterActions(
                 model.filters, show: { showsFilters = true }, toggle: model.toggle, clear: { model.clearFilters() }
-            )
+            ) + reviewActions
         })
+        .confirmationDialog(
+            confirmation?.title ?? "",
+            isPresented: Binding { confirmation != nil } set: { if !$0 { confirmation = nil } },
+            presenting: confirmation
+        ) { confirmation in
+            Button(confirmation.button, role: .destructive, action: confirmation.confirm)
+        } message: { _ in
+            Text("This deletes the finished review and its worktree. Your clone isn't touched.")
+        }
         .onChange(of: showsFilters) { _, shows in
-            if !shows { focusContent() }
+            if !shows { listFocused = true }
+        }
+    }
+
+    private var reviewActions: [PaletteEntry] {
+        let selected = model.selectedPullRequest
+        let listed = Set(model.loadedRows.map(\.id))
+        return ReviewPalette.actions(selected: selected, review: selected.flatMap { reviews[$0.id] }) { action in
+            selected.map { review($0, action) }
+        } + ReviewPalette.otherReviews(
+            reviews.reviews.values.filter { !listed.contains($0.id) && $0.id != selected?.id },
+            open: { reviews.openSession($0.id) },
+            remove: { review in
+                remove("\(review.target.repository)#\(review.target.number)", asks: ReviewAction.remove.asks(for: review)) {
+                    reviews.remove(review.id)
+                }
+            }
+        )
+    }
+
+    private func review(_ pr: PullRequest, _ action: ReviewAction) {
+        guard action.asks(for: reviews[pr.id]) else { return reviews.perform(action, on: pr) }
+        if action == .remove {
+            remove(pr.reference, asks: true) { reviews.perform(action, on: pr) }
+        } else {
+            confirmation = Confirmation(title: "Review \(pr.reference) again?", button: "Review Again") { reviews.perform(action, on: pr) }
+        }
+    }
+
+    private func remove(_ reference: String, asks: Bool, confirm: @escaping () -> Void) {
+        guard asks else { return confirm() }
+        confirmation = Confirmation(title: "Remove the review of \(reference)?", button: "Remove Review", confirm: confirm)
+    }
+
+    @ViewBuilder private var reviewNotice: some View {
+        if let notice = reviews.notice {
+            let pr = (model.loadedRows + model.rows).first { $0.id == notice.reviewID }
+            ReviewNoticeBanner(
+                notice: notice,
+                actions: pr == nil ? [] : ReviewAction.available(for: reviews[notice.reviewID]),
+                review: reviews[notice.reviewID],
+                perform: { action in pr.map { review($0, action) } },
+                dismiss: reviews.dismissNotice
+            )
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.top, Spacing.lg)
         }
     }
 
@@ -65,8 +130,8 @@ struct PullRequestsView: View {
                 label: "Search pull requests",
                 text: Binding { model.query.text } set: { model.search(for: $0) },
                 isFocused: $searchFocused,
-                perform: { perform($0) },
-                leave: focusContent
+                perform: perform,
+                leave: { listFocused = true }
             )
             .frame(maxWidth: Size.rowTitle)
             .layoutPriority(1)
@@ -90,10 +155,6 @@ struct PullRequestsView: View {
         )
     }
 
-    private func focusContent() {
-        if model.hasNoMatches { noMatchesFocused = true } else { listFocused = true }
-    }
-
     @ViewBuilder private var content: some View {
         if model.hasLoaded {
             VStack(spacing: 0) {
@@ -102,6 +163,7 @@ struct PullRequestsView: View {
                         .padding(.horizontal, Spacing.xxl)
                         .padding(.top, Spacing.lg)
                 }
+                reviewNotice
                 if let message = model.partialErrors.first {
                     PartialResultsNotice(message: message)
                         .padding(.horizontal, Spacing.xxl)
@@ -109,18 +171,24 @@ struct PullRequestsView: View {
                 }
                 if model.isEmpty {
                     EmptyPullRequestsState(refresh: refresh)
-                } else if model.hasNoMatches {
-                    NoMatchingPullRequestsState(
-                        query: model.query, filters: model.filters,
-                        clearSearch: { model.search(for: "") }, clearFilters: { model.clearFilters() }
-                    )
-                        .focusable()
-                        .focused($noMatchesFocused)
-                        .focusEffectDisabled()
-                        .onKeyPress(phases: .down) { handleSearchKey($0) }
-                        .onAppear { if !searchFocused { noMatchesFocused = true } }
                 } else {
-                    list
+                    // One view has focus for both. Handing it from one to the
+                    // other can fail, and then no key works.
+                    VStack(spacing: 0) {
+                        if model.hasNoMatches {
+                            NoMatchingPullRequestsState(
+                                query: model.query, filters: model.filters,
+                                clearSearch: { model.search(for: "") }, clearFilters: { model.clearFilters() }
+                            )
+                        } else {
+                            list
+                        }
+                    }
+                    .focusable()
+                    .focused($listFocused)
+                    .focusEffectDisabled()
+                    .onKeyPress(phases: .down, action: handleKey)
+                    .onAppear { if !searchFocused { listFocused = true } }
                 }
             }
         } else if let error = model.error {
@@ -169,11 +237,11 @@ struct PullRequestsView: View {
                     scrollPosition.scrollTo(y: offset)
                 }
             }
-            .focusable()
-            .focused($listFocused)
-            .focusEffectDisabled()
-            .onKeyPress(phases: .down) { handleKey($0, proxy: proxy) }
-            .onAppear { if !searchFocused { listFocused = true } }
+            .onChange(of: rowToReveal) { _, row in
+                guard let row else { return }
+                proxy.scrollTo(row)
+                rowToReveal = nil
+            }
             .onDisappear { model.place = place.mark(in: sections) }
         }
     }
@@ -206,6 +274,11 @@ struct PullRequestsView: View {
                 open(pr)
             },
             onCopy: copyLink,
+            reviews: reviews.reviews,
+            onReview: { pr, action in
+                model.selection = pr.id
+                review(pr, action)
+            },
             onLoadPage: { loadPage(of: section) },
             onPageRowMoved: { old, new in
                 place.pageRowMoved(of: section, to: new)
@@ -253,9 +326,14 @@ struct PullRequestsView: View {
         return .handled
     }
 
-    private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         if handleSearchKey(press) == .handled { return .handled }
+        if model.hasNoMatches { return .ignored }
+        if let pr = model.selectedPullRequest, let action = ReviewAction.action(for: press.characters, review: reviews[pr.id]) {
+            review(pr, action)
+            return .handled
+        }
         // Then a button in the list has focus, and ↵ is for that.
         if press.key == .return, !listHasFocus { return .ignored }
         let key: ListKeys.Key = switch press.key {
@@ -270,13 +348,12 @@ struct PullRequestsView: View {
         case .pending:
             return .handled
         case let .command(command):
-            perform(command, proxy: proxy)
+            perform(command)
             return .handled
         }
     }
 
-    /// The search field has no proxy, which is only for a list that isn't laid out yet.
-    private func perform(_ command: ListCommand, proxy: ScrollViewProxy? = nil) {
+    private func perform(_ command: ListCommand) {
         switch command {
         case .up: model.moveSelection(by: -1)
         case .down: model.moveSelection(by: 1)
@@ -295,7 +372,7 @@ struct PullRequestsView: View {
         switch place.show(selection, in: sections) {
         case .inView: break
         case let .scroll(offset): scrollPosition.scrollTo(y: offset)
-        case .unknown: proxy?.scrollTo(selection)
+        case .unknown: rowToReveal = selection
         }
     }
 
@@ -431,6 +508,8 @@ private struct PullRequestSectionView: View {
     let listHasFocus: Bool
     let onOpen: (PullRequest) -> Void
     let onCopy: (PullRequest) -> Void
+    let reviews: [PullRequest.ID: Review]
+    let onReview: (PullRequest, ReviewAction) -> Void
     let onLoadPage: () -> Void
     let onPageRowMoved: (_ old: CGRect, _ new: CGRect) -> Void
     let onRowsMoved: ([PullRequest], CGRect) -> Void
@@ -492,7 +571,9 @@ private struct PullRequestSectionView: View {
                         isSelected: pr.id == selection,
                         showsFocus: listHasFocus && pr.id == selection,
                         open: { onOpen(pr) },
-                        copy: { onCopy(pr) }
+                        copy: { onCopy(pr) },
+                        review: reviews[pr.id],
+                        onReview: { onReview(pr, $0) }
                     )
                 }
                 .id(pr.id)

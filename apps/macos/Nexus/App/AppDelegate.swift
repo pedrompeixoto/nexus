@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let navigation = AppNavigation()
     /// Here, so the list loads at launch, before its view opens.
     let pullRequests = PullRequestsModel(cache: PullRequestCache(), store: UserDefaults.standard)
+    /// Here, so reviews go on without a window.
+    let reviews = ReviewsModel(root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot)
     let agents: AgentsModel
     let agentConnection = AgentConnection()
     let agentPreferences = AgentPreferences()
@@ -50,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.stopListening()
         // Otherwise a running setup script outlives Nexus.
         dotfiles.cancel()
+        reviews.stopForQuit()
     }
 
     func showAgent(_ key: String) {

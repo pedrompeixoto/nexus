@@ -1,0 +1,109 @@
+import Foundation
+
+/// A local review of one pull request, kept between launches.
+nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
+    enum Status: Equatable, Codable, Sendable {
+        /// Finding the clone, fetching the pull request and making the worktree.
+        case preparing
+        case reviewing
+        case ready
+        case failed(ReviewProblem)
+    }
+
+    /// One for each run, so a new run never reuses the folder of a stopped one.
+    let runID: UUID
+    /// The pull request's ID.
+    let id: String
+    var target: ReviewTarget
+    var status: Status
+    var startedAt: Date
+    var finishedAt: Date?
+    /// The top folder of the user's clone.
+    var root: String?
+    /// Set once the worktree exists.
+    var worktree: String?
+    /// Set once the agent has started.
+    var sessionID: String?
+    var skill: String?
+
+    var isRunning: Bool { status == .preparing || status == .reviewing }
+    var canOpenSession: Bool { sessionID != nil && worktree != nil && !isRunning }
+
+    var problem: ReviewProblem? {
+        if case let .failed(problem) = status { problem } else { nil }
+    }
+
+    /// What to offer first for its problem.
+    var fix: ReviewProblem.Fix? {
+        problem.map { $0.fix == .openSession && !canOpenSession ? .retry : $0.fix }
+    }
+}
+
+nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
+    case claudeMissing
+    /// The remembered folder is gone.
+    case folderMissing(path: String)
+    case notARepository(path: String)
+    /// The folder is a clone, but of something else.
+    case notAClone(path: String)
+    case fetchFailed(String)
+    case worktreeFailed(String)
+    case couldNotStart(String)
+    case agentFailed(status: Int32, detail: String?)
+    case interrupted
+
+    enum Fix: Equatable, Sendable {
+        case chooseFolder, installClaude, openSession, retry
+    }
+
+    static let installCommand = "curl -fsSL https://claude.ai/install.sh | bash"
+    static let installURL = URL(string: "https://code.claude.com/docs/en/setup")!
+
+    var title: String {
+        switch self {
+        case .claudeMissing: "Claude Code isn't installed"
+        case .folderMissing: "The repo's folder is gone"
+        case .notARepository: "That folder isn't a Git repo"
+        case .notAClone: "That folder is a different repo"
+        case .fetchFailed: "Couldn't fetch the pull request"
+        case .worktreeFailed: "Couldn't make the review's worktree"
+        case .couldNotStart: "Couldn't start Claude Code"
+        case .agentFailed: "The review failed"
+        case .interrupted: "The review stopped when Nexus quit"
+        }
+    }
+
+    func message(repository: String) -> String {
+        switch self {
+        case .claudeMissing:
+            "Nexus reviews with Claude Code, but couldn't find claude on your PATH or in ~/.local/bin. Install it with this command in Terminal, then review again."
+        case let .folderMissing(path):
+            "Nexus remembered \(path) as your clone of \(repository), but it isn't there anymore. Choose where it is now."
+        case let .notARepository(path):
+            "\(path) isn't in a Git repo. Choose your local clone of \(repository)."
+        case let .notAClone(path):
+            "None of the remotes of \(path) is \(repository) on GitHub. Choose your local clone of \(repository)."
+        case let .fetchFailed(detail):
+            "git fetch failed: \(detail) Check that you can fetch from GitHub in Terminal, then retry."
+        case let .worktreeFailed(detail):
+            "git worktree add failed: \(detail)"
+        case let .couldNotStart(detail):
+            detail
+        case let .agentFailed(status, detail):
+            [detail, "claude exited with status \(status). Open the session in Terminal to see what happened."]
+                .compactMap { $0 }.joined(separator: " ")
+        case .interrupted:
+            "Retry to review again, or open the session in Terminal to pick up where it stopped."
+        }
+    }
+
+    /// What to offer first, as the notice's main button.
+    var fix: Fix {
+        switch self {
+        case .claudeMissing: .installClaude
+        case .folderMissing, .notARepository, .notAClone: .chooseFolder
+        case .agentFailed, .interrupted: .openSession
+        case .fetchFailed, .worktreeFailed, .couldNotStart: .retry
+        }
+    }
+}

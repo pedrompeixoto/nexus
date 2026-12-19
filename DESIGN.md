@@ -367,7 +367,7 @@ holds a list drops its padding on the list's sides, so rows reach its edges.
 | Title | `font.style.body`, `color.text-primary` |
 | Subtitle (optional) | `font.style.caption`, `color.text-secondary`; monospace for IDs |
 | Trailing (optional) | A badge, caption text, shortcut hint or disclosure chevron, `space.sm` from the text |
-| Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus |
+| Row actions (optional) | Compact buttons that replace the trailing content on hover or keyboard focus. When that content has to stay visible, such as status badges, one plain icon button in the gap before it instead |
 | Divider | `size.border` `color.border` between rows, starting at the text, not the icon |
 | Child row (optional) | A row that belongs to the row above it, such as a task's subtasks: indented by `size.icon` + `space.md`, so its icon lines up with its parent's title |
 
@@ -565,6 +565,24 @@ Narrow a list to what needs action, such as pull requests by CI status.
 - In the popover, ↑ ↓ move, ↵ and space switch a choice, and esc closes it.
 - Filters are kept between launches. If none of the rows match, say so and
   offer to clear the filters.
+
+### Background task on a row
+
+Work that Nexus does for one item while the user goes on, such as a local
+review of a pull request.
+
+| Part | Spec |
+| --- | --- |
+| State | A [badge](#badge) after the row's other badges: neutral while it runs, `color.success` when it's done and `color.error` when it failed, each with an icon and words, such as "Review ready" |
+| Action | The row action, with the most useful one for the state: start, stop, open the result, or fix the problem. Its tooltip has the name and the shortcut. The row's context menu and the [command palette](#command-palette) have all of them |
+| Problem | A card above the list with an icon in `color.error`, what happened and to which item, and what fixes it as the primary button. It can be dismissed, and the row keeps its failed badge |
+
+- Starting takes one action. Ask only for what can't be found out, such as a
+  folder, and remember the answer.
+- It can always be stopped, and stopping cleans up what it made.
+- It goes on when the user switches screens or closes the window.
+- Ask before a finished result is deleted or replaced, since that can't be
+  undone.
 
 ### Settings
 
