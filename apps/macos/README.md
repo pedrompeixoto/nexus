@@ -408,7 +408,9 @@ Next to the cards are four pages, on the keys 1 to 4:
 - **Transcript:** prompts and replies, with the model calls and tools between
   them. Click a step to see every detail.
 - **Raw events:** every event as it arrived. / searches all of its details.
-- **Insights:** cost, tokens, tools, models, agents and the slowest steps.
+- **Insights:** cost, tokens, tools, models, agents and the slowest steps. MCP
+  calls are added up in one line of the tools. Click it or press m to see each
+  server and its tools.
 
 Select a card or a subagent (j and k) to see only its events, and press esc to
 see them all again. A branch that names a Linear issue, such as

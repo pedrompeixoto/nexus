@@ -45,6 +45,10 @@ struct AgentsView: View {
             }
         }
         actions.append(.action("agents/search", title: "Search Events", systemImage: "magnifyingglass", shortcut: "/", perform: search))
+        let hidesMCP = screen.page == .insights && screen.showsMCP
+        actions.append(.action(
+            "agents/mcp", title: hidesMCP ? "Hide MCP Servers" : "Show MCP Servers", systemImage: "server.rack", shortcut: AgentsScreen.mcpShortcut
+        ) { screen.toggleMCP() })
         if telemetry.receiverError != nil {
             actions.append(.action("agents/retry-telemetry", title: "Retry Receiving Telemetry", systemImage: "arrow.clockwise", perform: receive))
         }
@@ -363,7 +367,9 @@ struct AgentsView: View {
             if telemetry.events.isEmpty {
                 noPage("No usage yet", "Cost, tokens and tools add up here while an agent works.", systemImage: "chart.bar")
             } else {
-                AgentInsightsView(insights: AgentInsights(telemetry.events.lazy.filter(filter.includes), name: agentName)) { screen.inspected = $0 }
+                AgentInsightsView(
+                    insights: AgentInsights(telemetry.events.lazy.filter(filter.includes), name: agentName), showsMCP: $screen.showsMCP
+                ) { screen.inspected = $0 }
             }
         }
     }
@@ -470,6 +476,10 @@ struct AgentsView: View {
         }
         if press.characters == "/" {
             search()
+            return .handled
+        }
+        if press.characters == AgentsScreen.mcpShortcut {
+            screen.toggleMCP()
             return .handled
         }
         if press.characters == "o", let session = model.selectedSession, session.issue != nil {

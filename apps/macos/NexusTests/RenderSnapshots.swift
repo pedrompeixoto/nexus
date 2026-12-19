@@ -190,6 +190,7 @@ extension RenderSnapshots {
         let states: [(String, AgentsPage, String?, CGFloat?)] = [
             ("room", .room, nil, nil), ("room-narrow", .room, nil, 760), ("transcript", .transcript, "claude-code:lead", nil),
             ("events", .events, nil, nil), ("events-narrow", .events, "claude-code:w1", 760), ("insights", .insights, nil, nil),
+            ("insights-mcp", .insights, nil, nil),
         ]
         for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             for (name, page, selection, width) in states {
@@ -199,6 +200,7 @@ extension RenderSnapshots {
                 let telemetry = AgentTelemetry()
                 AgentFixtures.fill(telemetry)
                 let screen = AgentsScreen(page: page)
+                screen.showsMCP = name == "insights-mcp"
                 if name == "events-narrow" { screen.inspected = telemetry.events.last { $0.kind == .toolResult } }
                 let shell = AgentFixtures.shell(agents: agents, telemetry: telemetry, screen: screen)
                 let png = try await render(shell, appearance: appearance, size: CGSize(width: width ?? Size.window, height: Size.windowHeight))
@@ -326,7 +328,17 @@ enum AgentFixtures {
                 "error": failed ? .text("Exit code 1") : .text(""),
             ])
         }
+        func mcp(_ session: String, _ server: String, _ tool: String, prompt: String, minutesAgo: Double, seconds: Double) -> TelemetryEvent {
+            event("tool_result", session, prompt: prompt, minutesAgo: minutesAgo, [
+                "tool_name": .text("mcp_tool"), "tool_parameters": .text(#"{"mcp_server_name":"\#(server)","mcp_tool_name":"\#(tool)"}"#),
+                "success": .text("true"), "duration_ms": .number(seconds * 1000),
+            ])
+        }
         let events = [
+            mcp("lead", "linear-server", "list_issues", prompt: "a", minutesAgo: 89.75, seconds: 0.4),
+            mcp("lead", "linear-server", "get_issue", prompt: "b", minutesAgo: 40.7, seconds: 0.3),
+            mcp("lead", "linear-server", "get_issue", prompt: "b", minutesAgo: 40.65, seconds: 0.2),
+            mcp("lead", "plugin_claude-platform_docs", "search_docs", prompt: "b", minutesAgo: 40.5, seconds: 1.1),
             event("user_prompt", "lead", prompt: "a", minutesAgo: 90, ["prompt": .text("What's left in the Todo column?")]),
             call("lead", prompt: "a", minutesAgo: 89.8, cached: 24_000, cost: 0.11),
             event("assistant_response", "lead", prompt: "a", minutesAgo: 89.7, ["response": .text("Three issues: PER-118, PER-120 and PER-119. PER-119 is blocked by PER-120.")]),
