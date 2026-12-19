@@ -5,6 +5,7 @@ extension Badge {
     /// The state of a pull request's local review.
     init(_ review: Review, iconOnly: Bool = false) {
         let (label, variant, systemImage): (String, Variant, String) = switch review.status {
+        case .reviewing where review.needsUser == true: ("Needs me", .warning, "hand.raised")
         case .preparing, .reviewing: ("Reviewing", .neutral, "hourglass")
         case .ready: ("Review ready", .success, "checkmark.seal")
         case .failed: ("Review failed", .error, "exclamationmark.triangle")
@@ -17,7 +18,7 @@ extension Badge {
 
     static func widestReviewBadges(iconOnly: Bool) -> some View {
         ZStack {
-            ForEach(["hourglass", "checkmark.seal", "exclamationmark.triangle"], id: \.self) { image in
+            ForEach(["hourglass", "hand.raised", "checkmark.seal", "exclamationmark.triangle"], id: \.self) { image in
                 Badge(label: "Review failed", systemImage: image, iconOnly: iconOnly)
             }
         }
@@ -49,7 +50,7 @@ struct ReviewNoticeBanner: View {
     private func title(_ action: ReviewAction) -> String {
         switch action {
         case .chooseFolder: "Choose folder…"
-        case .openSession: "Open in \(terminal.name)"
+        case .openSession: "Open in \((review?.openTerminal ?? terminal).name)"
         default: "Retry"
         }
     }

@@ -67,6 +67,17 @@ nonisolated extension ReviewFinding {
         }
     }
 
+    /// Whether the agent that drafts the replies says that the review isn't done.
+    static func isReviewUnfinished(in output: Data) -> Bool {
+        struct Output: Decodable {
+            struct Answer: Decodable { let complete: Bool? }
+            let answer: Answer?
+
+            enum CodingKeys: String, CodingKey { case answer = "structured_output" }
+        }
+        return (try? JSONDecoder().decode(Output.self, from: output))?.answer?.complete == false
+    }
+
     /// From the review itself, when there are no drafts: the list that
     /// `/code-review` ends with, or else one draft with the whole text.
     static func drafts(fromReview text: String, worktree: String) -> [ReviewFinding] {

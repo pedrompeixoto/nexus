@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var watching: Task<Void, Never>?
     private var trackingAgents: Task<Void, Never>?
     private var babysitting: Task<Void, Never>?
+    private var reviewing: Task<Void, Never>?
 
     override init() {
         alertSettings = AlertSettings()
@@ -31,15 +32,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dotfiles = DotfilesModel(settings: dotfilesSettings)
         agents = AgentsModel(alerts: notifier)
         let clones = CloneFolders()
-        reviews = ReviewsModel(root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot, clones: clones, terminals: terminals, alerts: notifier)
+        reviews = ReviewsModel(
+            root: NexusApp.isRunningTests ? nil : ReviewsModel.defaultRoot, clones: clones, terminals: terminals, alerts: notifier,
+            sessionStatus: { [agents] in agents.sessions[AgentSession.key(.claudeCode, $0)]?.status }
+        )
         babysitters = BabysitterModel(
             root: NexusApp.isRunningTests ? nil : BabysitterModel.defaultRoot, clones: clones, terminals: terminals,
             sessionStatus: { [agents] in agents.sessions[AgentSession.key(.claudeCode, $0)]?.status }
         )
         super.init()
         agents.onEvent = { [agentTelemetry] in agentTelemetry.receive($0) }
-        // A babysitter ends a turn after every event and goes on watching.
-        agents.alertsWhenFinished = { [weak babysitters] in babysitters?.owns(sessionID: $0.sessionID) != true }
+        // A babysitter ends a turn after every event and goes on watching, and
+        // a review has an alert of its own once its replies are drafted.
+        agents.alertsWhenFinished = { [weak babysitters, weak reviews] in
+            babysitters?.owns(sessionID: $0.sessionID) != true && reviews?.isReviewing(sessionID: $0.sessionID) != true
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -53,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await agentTelemetry.startReceiving() }
         trackingAgents = Task { await agents.run() }
         babysitting = Task { await babysitters.run() }
+        reviewing = Task { await reviews.run() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -65,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watching?.cancel()
         trackingAgents?.cancel()
         babysitting?.cancel()
+        reviewing?.cancel()
         agents.stopListening()
         agentTelemetry.stopReceiving()
         // Otherwise a running setup script outlives Nexus.
