@@ -1,43 +1,14 @@
 import Foundation
 
-/// The `claude` command lines for a review, and what keeps the agent from
-/// changing anything on GitHub.
+/// The `claude` command lines for a review.
 ///
-/// The pull request's files aren't trusted. Without `--restricted`, `claude -p`
-/// runs the hooks in the worktree's `.claude/settings.json`, so a pull request
-/// could run anything on this Mac. With it, Claude Code ignores the user's,
-/// the project's and the local settings, and their allow rules with them.
-///
-/// The agent runs in Manual permission mode, which asks before anything that
-/// isn't read-only. The review runs with `-p`, where nobody can answer, so
-/// `--permission-prompts none` turns every prompt into a denial. On top of
-/// that, deny rules block the commands that write to GitHub, since they win
-/// over a skill's `allowed-tools` and over a "yes" in a terminal, and Git's push
-/// URL is rewritten to one that can't connect. Nothing touches the user's own
-/// Claude Code settings.
+/// The review is an ordinary Claude Code session in a terminal, with the
+/// user's own settings, hooks, MCP servers and permission mode. So it's on the
+/// Agents screen like any other, and it asks the user what their settings say
+/// to ask. The worktree holds the pull request's files, and Claude Code also
+/// reads the settings in there once the user trusts the repo.
 nonisolated struct ReviewCommand: Equatable, Sendable {
     static let defaultSkill = "code-review"
-    static let permissionMode = "manual"
-    /// A push goes to this URL scheme instead, and Git has no helper for it.
-    static let blockedPushScheme = "nexus-review-push-blocked://"
-    /// `--restricted` leaves out Bash unless it's named.
-    static let tools = "Bash,Read,Grep,Glob,Skill,Agent,TodoWrite"
-
-    /// Ways to write to GitHub, as deny rules. They match the command as the
-    /// agent usually writes it; the push URL and Manual mode cover the others.
-    static let deniedTools: [String] = {
-        var rules = ["Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git * push *)", "Bash(gh api *)", "Bash(gh auth *)"]
-        let prVerbs = ["review", "comment", "merge", "close", "reopen", "edit", "create", "ready", "lock", "unlock", "update-branch"]
-        let issueVerbs = ["comment", "close", "reopen", "edit", "create", "delete", "lock", "unlock", "transfer", "pin"]
-        rules += prVerbs.map { "Bash(gh pr \($0) *)" }
-        rules += issueVerbs.map { "Bash(gh issue \($0) *)" }
-        // The same with flags before the verb, such as `gh pr -R owner/repo review`.
-        rules += ["review", "comment", "merge"].map { "Bash(gh * \($0) *)" }
-        return rules
-    }()
-
-    /// Read-only commands a review needs that Manual mode would ask about.
-    static let allowedTools = ["Bash(gh pr view *)", "Bash(gh pr diff *)", "Bash(gh pr checks *)"]
 
     let claude: URL
     let pullRequest: ReviewTarget
@@ -56,27 +27,29 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
         """
         You're reviewing pull request #\(pullRequest.number) of \(pullRequest.repository) (\(pullRequest.url.absoluteString)), \
         checked out at commit \(pullRequest.headSHA) in this folder, a separate worktree made for this review. \
-        Review only: don't push, comment, approve, request changes or edit files, on GitHub or here. \
-        End with your findings. They stay on this Mac.
+        Review only: unless the user asks for it in this session, don't push, comment, approve, request changes or edit files, \
+        on GitHub or here. End with your findings. Nexus, the app that started you, drafts a reply for each, which the user posts.
         """
     }
 
-    /// The review itself, which runs without a terminal. The prompt goes in
-    /// on standard input, so no argument can be mistaken for it.
+    /// Starts the review.
     var reviewArguments: [String] {
-        [
-            "-p",
-            "--session-id", sessionID,
-            "--name", name,
-            "--output-format", "text",
-            "--permission-prompts", "none",
-            "--append-system-prompt", context,
-        ] + restrictionArguments()
+        ["--session-id", sessionID, "--name", name] + sessionArguments + ["--", prompt]
     }
 
-    /// Writes a reply for each finding, once the review is done. It works on a
-    /// copy of the session that isn't saved, so the session in a terminal ends
-    /// with the review.
+    /// Opens the session again, and goes on with the review if it wasn't done.
+    func resumeArguments(isDone: Bool) -> [String] {
+        ["--resume", sessionID] + sessionArguments + (isDone ? [] : ["--", "This session was closed before the review was done. Go on with it."])
+    }
+
+    private var sessionArguments: [String] {
+        ["--settings", settingsFile.path, "--append-system-prompt", context] + (plugin.map { ["--plugin-dir", $0.path] } ?? [])
+    }
+
+    /// Writes a reply for each finding, once the review is done. It works in the
+    /// background on a copy of the session that isn't saved, so the session in
+    /// the terminal ends with the review. Without hooks, so the copy isn't
+    /// another agent on the Agents screen.
     var draftArguments: [String] {
         [
             "-p",
@@ -84,7 +57,10 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
             "--output-format", "json",
             "--json-schema", Self.draftSchema,
             "--permission-prompts", "none",
-        ] + restrictionArguments(tools: "Read,Grep,Glob")
+            "--tools", "Read,Grep,Glob",
+            "--strict-mcp-config",
+            "--settings", #"{"disableAllHooks": true}"#,
+        ]
     }
 
     static let draftPrompt = """
@@ -93,73 +69,110 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
         severity; problem: what's wrong and what happens because of it, in a sentence or two; and reply: the comment to post \
         on that line, written to the author by the person who reviews. Keep a reply short and plain. Say what goes wrong, \
         suggest a fix, and don't repeat the file and line. Only include what your review reported. \
-        If it reported nothing, return an empty list.
+        If it reported nothing, return an empty list. Set complete to false if the review itself isn't done, such as when \
+        it was interrupted, or when you ended with a question or with an answer to something else.
         """
 
     static let draftSchema = #"""
-        {"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","items":\#
+        {"type":"object","additionalProperties":false,"required":["complete","findings"],"properties":{"complete":{"type":"boolean"},"findings":{"type":"array","items":\#
         {"type":"object","additionalProperties":false,"required":["severity","problem","reply"],"properties":{\#
         "file":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["important","minor"]},\#
         "problem":{"type":"string"},"reply":{"type":"string"}}}}}}
         """#
 
-    /// Opens the finished review in a terminal, with the same restrictions.
-    /// There the user answers any prompt themselves.
-    var resumeArguments: [String] {
-        ["--resume", sessionID] + restrictionArguments()
-    }
-
-    /// `--disallowedTools` takes a list, so it goes last.
-    private func restrictionArguments(tools: String = tools) -> [String] {
-        [
-            "--restricted",
-            "--tools", tools,
-            "--permission-mode", Self.permissionMode,
-            "--settings", settingsFile.path,
-            "--strict-mcp-config",
-        ] + (plugin.map { ["--plugin-dir", $0.path] } ?? []) + ["--disallowedTools"] + Self.deniedTools
-    }
-
-    /// Passed with `--settings`, which `--restricted` still reads.
-    static var settings: Data {
+    /// Passed with `--settings`, which adds to the user's own. The hooks tell
+    /// Nexus when the session started and when it ended a turn.
+    static func settings(directory: ReviewDirectory) -> Data {
+        func hook(_ command: String) -> [[String: Any]] {
+            [["hooks": [["type": "command", "command": command, "timeout": 5]]]]
+        }
+        // Moved into place, so Nexus never reads half of it.
+        func save(to file: URL) -> String {
+            let new = shellQuoted(file.path + ".new")
+            return "cat > \(new) && mv \(new) \(shellQuoted(file.path))"
+        }
+        let goesOn = "rm -f \(shellQuoted(directory.stopped.path))"
         let settings: [String: Any] = [
-            // A skill's !`command` would run before any permission check.
-            "disableSkillShellExecution": true,
-            "permissions": [
-                "defaultMode": "default",
-                "disableBypassPermissionsMode": "disable",
-                "deny": deniedTools,
-                "allow": allowedTools,
+            "hooks": [
+                "UserPromptSubmit": hook("touch \(shellQuoted(directory.started.path)); \(goesOn)"),
+                "Stop": hook("\(goesOn); \(save(to: directory.lastTurn))"),
+                // Instead of Stop, when the API failed.
+                "StopFailure": hook(save(to: directory.stopped)),
             ],
         ]
-        // Only strings and a Bool, so this can't fail.
+        // Only strings and numbers, so this can't fail.
         return (try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])) ?? Data()
     }
 
-    /// The agent's environment: the user's, without the markers of a Claude
-    /// Code session Nexus itself may run in, and with pushes blocked.
-    static func environment(_ base: [String: String], path: String) -> [String: String] {
+    /// The user's environment, without the markers of a Claude Code session
+    /// Nexus itself may run in.
+    static func environment(_ base: [String: String]) -> [String: String] {
         var environment = base
-        environment["PATH"] = path
-        environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["CLAUDECODE"] = nil
         environment["CLAUDE_CODE_ENTRYPOINT"] = nil
-        // Added after any the user set. An empty prefix matches every URL.
-        let index = Int(base["GIT_CONFIG_COUNT"] ?? "") ?? 0
-        let config = [("url.\(blockedPushScheme).pushInsteadOf", ""), ReviewWorkspace.noHooks]
-        environment["GIT_CONFIG_COUNT"] = String(index + config.count)
-        for (offset, (key, value)) in config.enumerated() {
-            environment["GIT_CONFIG_KEY_\(index + offset)"] = key
-            environment["GIT_CONFIG_VALUE_\(index + offset)"] = value
-        }
         return environment
     }
 }
 
+/// The files of one review.
+nonisolated struct ReviewDirectory: Equatable, Sendable {
+    let url: URL
+
+    var worktree: URL { url.appendingPathComponent("worktree", isDirectory: true) }
+    var settings: URL { url.appendingPathComponent("settings.json") }
+    var plugin: URL { url.appendingPathComponent("plugin", isDirectory: true) }
+    var script: URL { url.appendingPathComponent("review.command") }
+    /// The process ID of `claude`.
+    var pid: URL { url.appendingPathComponent("pid") }
+    /// There once the session got its prompt, so there's one to open again.
+    var started: URL { url.appendingPathComponent("started") }
+    /// What Claude Code told the `Stop` hook about the last turn that ended.
+    var lastTurn: URL { url.appendingPathComponent("last-turn.json") }
+    /// The turn whose replies are drafted, since the session may go on meanwhile.
+    var draftedTurn: URL { url.appendingPathComponent("drafted-turn.json") }
+    /// The turn that stopped before the review was done. Gone once the session goes on.
+    var stopped: URL { url.appendingPathComponent("stopped.json") }
+    var drafts: URL { url.appendingPathComponent("drafts.json") }
+    var draftsLog: URL { url.appendingPathComponent("drafts.log") }
+    /// The text of a review from before they ran in a terminal.
+    var oldReview: URL { url.appendingPathComponent("review.md") }
+
+    func create() throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+}
+
+/// A turn of the review's session that ended.
+nonisolated struct ReviewTurn: Decodable, Sendable {
+    /// These can run for as long as the session does, such as a dev server.
+    private static let lastingTasks: Set = ["shell", "monitor"]
+
+    /// What Claude said last, or why the API failed.
+    let message: String
+    /// Whether it waits for work in the background, such as a subagent, and then goes on.
+    let isWaiting: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case message = "last_assistant_message", backgroundTasks = "background_tasks"
+    }
+
+    init(from decoder: any Decoder) throws {
+        struct Task: Decodable { let type: String? }
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        message = (try? values.decodeIfPresent(String.self, forKey: .message)) ?? ""
+        let tasks = (try? values.decodeIfPresent([Task].self, forKey: .backgroundTasks)) ?? []
+        isWaiting = tasks.contains { !Self.lastingTasks.contains($0.type ?? "") }
+    }
+
+    /// Nil if there's none.
+    static func read(_ file: URL) -> ReviewTurn? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(ReviewTurn.self, from: $0) }
+    }
+}
+
 /// The repository's own review skill or command. It comes from the user's
-/// clone, not the pull request, which could change what its review does.
-/// `--restricted` doesn't load a project's skills, so the agent gets it as a
-/// plugin for the session.
+/// clone, not the pull request, which could change what its review does. So the
+/// agent gets it as a plugin for the session.
 nonisolated struct ReviewSkill: Equatable, Sendable {
     static let pluginName = "repo"
 

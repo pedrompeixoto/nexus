@@ -16,6 +16,20 @@ nonisolated enum ReviewAlerts {
         )
     }
 
+    /// The API failed, or Claude ended its turn before the review was done.
+    static func stopped(_ review: Review, why: String) -> Alert {
+        let target = review.target
+        return Alert(
+            id: "review-\(review.runID.uuidString.lowercased())",
+            title: "Review needs you",
+            subtitle: "\(target.repository) #\(target.number)",
+            body: why,
+            spokenText: "The review of \(target.repository.split(separator: "/").last ?? "") number \(target.number) needs you",
+            url: url(for: review.id),
+            group: "reviews"
+        )
+    }
+
     /// Opens Nexus with the review's draft replies.
     static func url(for pullRequest: PullRequest.ID) -> URL {
         var components = URLComponents()

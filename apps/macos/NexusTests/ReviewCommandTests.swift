@@ -6,28 +6,41 @@ struct ReviewCommandTests {
     private let command = ReviewCommand(
         claude: URL(fileURLWithPath: "/bin/claude"),
         pullRequest: ReviewTarget(repository: "acme/app", number: 7, url: URL(string: "https://github.com/acme/app/pull/7")!, headSHA: "abc"),
-        sessionID: "id", skill: ReviewCommand.defaultSkill, settingsFile: URL(fileURLWithPath: "/tmp/settings.json")
+        sessionID: "id", skill: ReviewCommand.defaultSkill, settingsFile: Self.directory.settings
     )
+    private static let directory = ReviewDirectory(url: URL(fileURLWithPath: "/tmp/it's a review"))
 
     @Test func withoutASkillOfItsOwnItRunsCodeReview() {
         #expect(command.prompt == "/code-review 7")
         #expect(!command.reviewArguments.contains("--plugin-dir"))
     }
 
-    /// In the review, and in the session opened from it.
-    @Test func everyRunIsRestricted() throws {
-        for arguments in [command.reviewArguments, command.draftArguments, command.resumeArguments] {
-            #expect(arguments.contains("--restricted"))
-            #expect(arguments.contains("--strict-mcp-config"))
-            #expect(arguments[try #require(arguments.firstIndex(of: "--permission-mode")) + 1] == "manual")
-            #expect(!arguments.contains { $0.contains("bypass") || $0.contains("dangerously") })
-            let denied = arguments[(try #require(arguments.firstIndex(of: "--disallowedTools")) + 1)...]
-            for rule in ["Edit", "Write", "Bash(git push *)", "Bash(gh pr comment *)", "Bash(gh pr review *)", "Bash(gh api *)"] {
-                #expect(denied.contains(rule))
+    /// An ordinary session: what it may do is up to the user's own settings.
+    @Test func theSessionKeepsTheUsersOwnSettings() throws {
+        for arguments in [command.reviewArguments, command.resumeArguments(isDone: true), command.resumeArguments(isDone: false)] {
+            #expect(!arguments.contains("-p"))
+            for flag in ["--restricted", "--tools", "--permission-mode", "--disallowedTools", "--strict-mcp-config", "--setting-sources"] {
+                #expect(!arguments.contains(flag))
             }
         }
-        let prompts = try #require(command.reviewArguments.firstIndex(of: "--permission-prompts"))
-        #expect(command.reviewArguments[prompts + 1] == "none")
+        #expect(command.reviewArguments.suffix(2) == ["--", "/code-review 7"])
+        #expect(command.resumeArguments(isDone: true).prefix(2) == ["--resume", "id"])
+        #expect(!command.resumeArguments(isDone: true).contains("--"))
+        #expect(command.resumeArguments(isDone: false).contains("--"))
+        let settings = try #require(JSONSerialization.jsonObject(with: ReviewCommand.settings(directory: Self.directory)) as? [String: Any])
+        #expect(Array(settings.keys) == ["hooks"])
+    }
+
+    @Test(arguments: [
+        (#"{"last_assistant_message":"Done","background_tasks":[]}"#, "Done", false), (#"{"last_assistant_message":"Done"}"#, "Done", false),
+        (#"{"last_assistant_message":"Waiting","background_tasks":[{"id":"1","type":"subagent"}]}"#, "Waiting", true),
+        // A dev server that's left running.
+        (#"{"last_assistant_message":"Done","background_tasks":[{"id":"1","type":"shell"}]}"#, "Done", false), ("{}", "", false),
+    ])
+    func aTurnThatWaitsForSubagentsIsntTheLast(payload: String, message: String, isWaiting: Bool) throws {
+        let turn = try JSONDecoder().decode(ReviewTurn.self, from: Data(payload.utf8))
+        #expect(turn.message == message)
+        #expect(turn.isWaiting == isWaiting)
     }
 
     @Test func draftsComeFromACopyOfTheSessionThatIsntSaved() throws {
@@ -37,28 +50,21 @@ struct ReviewCommandTests {
         #expect(arguments.contains("--no-session-persistence"))
         #expect(arguments[try #require(arguments.firstIndex(of: "--tools")) + 1] == "Read,Grep,Glob")
         #expect(arguments[try #require(arguments.firstIndex(of: "--permission-prompts")) + 1] == "none")
+        #expect(arguments[try #require(arguments.firstIndex(of: "--settings")) + 1].contains("disableAllHooks"))
         let schema = arguments[try #require(arguments.firstIndex(of: "--json-schema")) + 1]
         #expect(try JSONSerialization.jsonObject(with: Data(schema.utf8)) is [String: Any])
     }
 
-    @Test func settingsTurnOffBypassAndSkillCommands() throws {
-        let settings = try #require(JSONSerialization.jsonObject(with: ReviewCommand.settings) as? [String: Any])
-        let permissions = try #require(settings["permissions"] as? [String: Any])
-        #expect(settings["disableSkillShellExecution"] as? Bool == true)
-        #expect(permissions["disableBypassPermissionsMode"] as? String == "disable")
-        #expect(permissions["deny"] as? [String] == ReviewCommand.deniedTools)
+    @Test func theSessionIsntPartOfAnotherOne() {
+        let environment = ReviewCommand.environment(["GIT_CONFIG_COUNT": "1", "PATH": "/bin", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"])
+        #expect(environment == ["GIT_CONFIG_COUNT": "1", "PATH": "/bin"])
     }
 
-    @Test func gitConfigIsAddedAfterTheUsersOwn() {
-        let environment = ReviewCommand.environment(
-            ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "Me", "CLAUDECODE": "1"], path: "/bin"
-        )
-        #expect(environment["GIT_CONFIG_COUNT"] == "3")
-        #expect(environment["GIT_CONFIG_KEY_0"] == "user.name")
-        #expect(environment["GIT_CONFIG_KEY_1"] == "url.\(ReviewCommand.blockedPushScheme).pushInsteadOf")
-        #expect(environment["GIT_CONFIG_KEY_2"] == "core.hooksPath")
-        #expect(environment["CLAUDECODE"] == nil)
-        #expect(environment["PATH"] == "/bin")
+    /// A terminal has the `PATH` of the user's shell, which Nexus doesn't know.
+    @Test func theScriptAddsToTheTerminalsPath() {
+        let script = TerminalScript(arguments: ["claude"], folder: "/a", environment: ["PATH": "/bin"], base: ["PATH": "/bin"], extraPath: ["/b", "/c d"])
+        #expect(script.text.contains(#"export PATH="$PATH":'/b:/c d'"#))
+        #expect(script.text.components(separatedBy: "export ").count == 2)
     }
 
     @Test(arguments: [

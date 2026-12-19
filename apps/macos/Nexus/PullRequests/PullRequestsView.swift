@@ -24,7 +24,7 @@ struct PullRequestsView: View {
     /// Before a finished review or a babysitter's proposal goes, since that can't be undone.
     private struct Confirmation {
         let title: String
-        var message = "This deletes the finished review, its draft replies and its worktree. Your clone and comments on GitHub aren't touched."
+        var message = "This deletes the finished review, its draft replies and its worktree, and closes its session. Your clone and comments on GitHub aren't touched."
         let button: String
         let confirm: () -> Void
     }

@@ -5,6 +5,7 @@ nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
     enum Status: Equatable, Codable, Sendable {
         /// Finding the clone, fetching the pull request and making the worktree.
         case preparing
+        /// From when the terminal was asked to open the session until the replies are drafted.
         case reviewing
         case ready
         case failed(ReviewProblem)
@@ -22,14 +23,24 @@ nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
     var root: String?
     /// Set once the worktree exists.
     var worktree: String?
-    /// Set once the agent has started.
+    /// Set once the terminal was asked to open the session.
     var sessionID: String?
+    /// When the terminal was asked to open the session. Nil again once the session ended.
+    var openedAt: Date?
+    /// Where the session was opened last. Nil for a review from before they ran in one.
+    var terminal: TerminalApp?
+    /// `claude` itself, while it runs.
+    var process: ProcessIdentity?
+    /// The session asked something, such as whether it may run a command.
+    var needsUser: Bool?
     var skill: String?
     /// Nil until it's ready, and for one that was ready before Nexus kept them.
     var findings: [ReviewFinding]?
 
     var isRunning: Bool { status == .preparing || status == .reviewing }
-    var canOpenSession: Bool { sessionID != nil && worktree != nil && !isRunning }
+    var canOpenSession: Bool { sessionID != nil && worktree != nil && status != .preparing }
+    /// The terminal the session is in now.
+    var openTerminal: TerminalApp? { openedAt == nil ? nil : terminal }
 
     var problem: ReviewProblem? {
         if case let .failed(problem) = status { problem } else { nil }
@@ -37,7 +48,9 @@ nonisolated struct Review: Identifiable, Equatable, Codable, Sendable {
 
     /// What to offer first for its problem.
     var fix: ReviewProblem.Fix? {
-        problem.map { $0.fix == .openSession && !canOpenSession ? .retry : $0.fix }
+        guard let problem else { return nil }
+        if problem == .sessionEnded, canOpenSession { return .openSession }
+        return problem.fix == .openSession && !canOpenSession ? .retry : problem.fix
     }
 }
 
@@ -59,7 +72,7 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
     case couldNotStart(String)
     case agentFailed(status: Int32, detail: String?)
     case interrupted
-    /// The session ended in its terminal, and the babysitter with it.
+    /// The session ended in its terminal before the review was done, or the babysitter with it.
     case sessionEnded
 
     enum Fix: Equatable, Sendable {
@@ -80,7 +93,7 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
         case .couldNotStart: "Couldn't start Claude Code"
         case .agentFailed: "The review failed"
         case .interrupted: job == .review ? "The review stopped when Nexus quit" : "Nexus quit before the babysitter started"
-        case .sessionEnded: "The babysitter's session was closed"
+        case .sessionEnded: "The \(job == .review ? "review" : "babysitter")'s session was closed"
         }
     }
 
@@ -106,7 +119,9 @@ nonisolated enum ReviewProblem: Equatable, Codable, Sendable {
         case .interrupted:
             job == .review ? "Retry to review again, or open the session to pick up where it stopped." : "Babysit again to start it."
         case .sessionEnded:
-            "Nobody is watching the pull request now. Babysit again to go on where it stopped."
+            job == .review
+                ? "It ended before the review was done. Open it to go on where it stopped, or retry to start over."
+                : "Nobody is watching the pull request now. Babysit again to go on where it stopped."
         }
     }
 
