@@ -109,10 +109,13 @@ private struct TurnView: View {
                 .rotationEffect(.degrees(isOpen ? 90 : 0))
                 .foregroundStyle(Color.textSecondary)
                 .accessibilityHidden(true)
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                Text(isRunning ? "Working · \(AgentFormat.clock(timeline.date.timeIntervalSince(turn.start)))"
-                    : "Worked for \(AgentFormat.duration(turn.end.timeIntervalSince(turn.start)))")
-                    .monospacedDigit()
+            Group {
+                if isRunning {
+                    WorkingClock(start: turn.start)
+                } else {
+                    Text("Worked for \(AgentFormat.duration(turn.end.timeIntervalSince(turn.start)))")
+                        .monospacedDigit()
+                }
             }
             .textStyle(.body, weight: .semibold)
             .foregroundStyle(isRunning ? Color.accent : Color.textPrimary)

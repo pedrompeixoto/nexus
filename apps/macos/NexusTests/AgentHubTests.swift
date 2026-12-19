@@ -40,51 +40,84 @@ struct PixelPathTests {
     }
 }
 
-struct CatScheduleTests {
-    private let start = Date(timeIntervalSinceReferenceDate: 1000.3)
+struct CatLoopTests {
+    private func poses(_ mood: AgentMood) -> [CatPose] { CatLoop(mood: mood).steps.map(\.pose) }
 
-    private func poses(_ schedule: CatSchedule, _ count: Int = 40) -> [CatPose] {
-        schedule.entries(from: start, mode: .normal).prefix(count).map { schedule.pose(at: $0) }
-    }
-
-    @Test(arguments: [AgentMood.working, .needsMe], [0, 37, 99] as [UInt64]) func everyEntryChangesThePose(mood: AgentMood, seed: UInt64) {
-        let schedule = CatSchedule(mood: mood, seed: seed)
-        let entries = Array(schedule.entries(from: start, mode: .normal).prefix(40))
-        #expect(entries.first == start)
-        #expect(zip(entries, entries.dropFirst()).allSatisfy { $0 < $1 })
-        let poses = poses(schedule)
-        #expect(zip(poses, poses.dropFirst()).allSatisfy { $0 != $1 })
+    @Test(arguments: [AgentMood.working, .needsMe]) func everyStepChangesThePose(mood: AgentMood) {
+        let steps = CatLoop(mood: mood).steps
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0.pose != $1.pose && $0.end < $1.end })
+        #expect(steps.first?.pose != steps.last?.pose, "The loop starts again after its last pose")
     }
 
     @Test func workingCatsTypeAndWaitingCatsWave() {
-        let working = poses(CatSchedule(mood: .working))
+        let working = poses(.working)
         #expect(working.contains { $0.paws == .leftLifted } && working.contains { $0.paws == .rightLifted })
         #expect(working.contains { !$0.isLit })
-        let waiting = poses(CatSchedule(mood: .needsMe))
+        let waiting = poses(.needsMe)
         #expect(waiting.contains { $0.paws == .waveOut } && waiting.contains { $0.paws == .waveIn })
         #expect(waiting.contains { $0.paws == .resting })
     }
 
-    @Test func catsDoNotMoveInStep() {
-        let times = (0 ..< 40).map { start.addingTimeInterval(Double($0) * 0.1) }
-        let (one, other) = (CatSchedule(mood: .working, seed: 1), CatSchedule(mood: .working, seed: 50))
-        #expect(times.map { one.pose(at: $0) } != times.map { other.pose(at: $0) })
+    @Test func otherCatsAreStill() {
+        #expect(CatLoop(mood: .idle).isStill && CatLoop(mood: .finished).isStill)
+        #expect(!CatLoop(mood: .working).isStill && !CatLoop(mood: .needsMe).isStill)
     }
 
-    @Test func stillCatsNeverRedraw() {
-        #expect(Array(CatSchedule(mood: .idle).entries(from: start, mode: .normal)) == [start])
-        #expect(Array(CatSchedule(mood: .finished).entries(from: start, mode: .normal)) == [start])
-        #expect(Array(CatSchedule(mood: .working).entries(from: start, mode: .lowFrequency)) == [start])
+    /// With reduced motion, only the first pose shows.
+    @Test func theFirstPoseSaysWhatTheCatDoes() {
+        #expect(poses(.working).first == CatPose(paws: .onKeys))
+        #expect(poses(.needsMe).first == CatPose(paws: .waveOut))
+    }
+}
+
+@MainActor
+struct MovingCatTests {
+    private func cat(_ mood: AgentMood, seed: UInt64 = 0, side: CGFloat = 40) -> MovingCatView {
+        let view = MovingCatView()
+        view.show(CatLoop(mood: mood, seed: seed), mood: mood, side: side, scale: 2)
+        return view
     }
 
-    @Test func reducedMotionKeepsThePoseButNotTheMovement() {
-        for (mood, paws) in [(AgentMood.working, CatPose.Paws.onKeys), (.needsMe, .waveOut)] {
-            let schedule = CatSchedule(mood: mood, seed: 42, isStill: true)
-            #expect(Array(schedule.entries(from: start, mode: .normal)) == [start])
-            for second in 0 ..< 10 {
-                #expect(schedule.pose(at: start.addingTimeInterval(Double(second) * 0.7)) == CatPose(paws: paws))
-            }
-        }
+    private func animation(_ view: MovingCatView) throws -> CAKeyframeAnimation {
+        try #require(view.layer?.animationKeys()?.first.flatMap { view.layer?.animation(forKey: $0) } as? CAKeyframeAnimation)
+    }
+
+    @Test(arguments: [AgentMood.working, .needsMe]) func playsOnePictureForEachStep(mood: AgentMood) throws {
+        let loop = CatLoop(mood: mood)
+        let animation = try animation(cat(mood))
+        let images = try #require(animation.values as? [CGImage])
+        #expect(images.count == loop.steps.count)
+        #expect(images.allSatisfy { $0.width == 80 && $0.height == 80 })
+        #expect(Set(images.map(ObjectIdentifier.init)).count == Set(loop.steps.map(\.pose)).count)
+        // Discrete steps need one more time than there are pictures.
+        #expect(animation.keyTimes?.count == images.count + 1)
+        #expect(animation.keyTimes?.last == 1)
+        #expect(animation.duration == loop.duration)
+        #expect(animation.calculationMode == .discrete && animation.repeatCount == .infinity)
+    }
+
+    @Test func catsDoNotMoveInStep() throws {
+        #expect(try animation(cat(.working, seed: 1)).beginTime != animation(cat(.working, seed: 50)).beginTime)
+    }
+
+    @Test func goesOnAfterItLeavesTheWindow() throws {
+        let window = NSWindow(contentRect: CGRect(x: -30000, y: -30000, width: 100, height: 100), styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try #require(window.contentView)
+        let view = cat(.working)
+        content.addSubview(view)
+        let begin = try animation(view).beginTime
+        view.removeFromSuperview()
+        view.layer?.removeAllAnimations()
+        content.addSubview(view)
+        #expect(try animation(view).beginTime == begin)
+    }
+
+    /// The desk or the card around a cat opens its transcript.
+    @Test func leavesClicksToWhatIsAroundIt() {
+        let view = cat(.working)
+        view.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        #expect(view.hitTest(CGPoint(x: 20, y: 20)) == nil)
     }
 }
 

@@ -192,20 +192,37 @@ struct AgentMoodText: View {
     let card: AgentCard
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: card.mood == .working ? 1 : 30)) { timeline in
-            Text(text(at: timeline.date))
-                .monospacedDigit()
-        }
-        .textStyle(.caption, weight: .semibold)
-        .foregroundStyle(card.mood.color)
+        words
+            .textStyle(.caption, weight: .semibold)
+            .foregroundStyle(card.mood.color)
     }
 
-    func text(at now: Date) -> String {
+    @ViewBuilder private var words: some View {
         switch card.mood {
-        case .needsMe: card.mood.title
-        case .working: "Working · " + AgentFormat.clock(now.timeIntervalSince(card.session.turnStartedAt ?? card.session.startedAt))
-        case .finished: "Finished" + (card.session.finishedAt.map { " · " + AgentFormat.ago($0, now: now) } ?? "")
-        case .idle: "Idle · " + AgentFormat.ago(card.session.updatedAt, now: now)
+        case .needsMe:
+            Text(card.mood.title)
+        case .working:
+            WorkingClock(start: card.session.turnStartedAt ?? card.session.startedAt)
+        case .finished, .idle:
+            TimelineView(.periodic(from: .now, by: 30)) { timeline in
+                Text(text(at: timeline.date))
+            }
         }
+    }
+
+    private func text(at now: Date) -> String {
+        if card.mood == .idle { return "Idle · " + AgentFormat.ago(card.session.updatedAt, now: now) }
+        return "Finished" + (card.session.finishedAt.map { " · " + AgentFormat.ago($0, now: now) } ?? "")
+    }
+}
+
+/// How long an agent has worked. The system counts, because a timeline that does
+/// lays out everything around it again each second.
+struct WorkingClock: View {
+    let start: Date
+
+    var body: some View {
+        Text("Working · \(Text(start, style: .timer))")
+            .monospacedDigit()
     }
 }

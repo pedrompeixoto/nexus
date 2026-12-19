@@ -678,8 +678,9 @@ extension RenderSnapshots {
         var png: Data?
         NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
             host.cacheDisplay(in: host.bounds, to: rep)
-            // Subviews of a hosting view aren't in its cached display, so the
-            // overlay is drawn on top separately.
+            // Subviews of a hosting view aren't in its cached display, so moving
+            // cats and the overlay are drawn on top separately.
+            drawCats(in: host, to: rep)
             if let (view, rect) = overlaid, let layer = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: layer)
                 NSGraphicsContext.saveGraphicsState()
@@ -690,6 +691,18 @@ extension RenderSnapshots {
             png = rep.representation(using: .png, properties: [:])
         }
         return try #require(png)
+    }
+
+    /// In their first pose, as reduced motion shows them.
+    private func drawCats(in host: NSView, to rep: NSBitmapImageRep) {
+        func cats(in view: NSView) -> [MovingCatView] { view.subviews.flatMap { ($0 as? MovingCatView).map { [$0] } ?? cats(in: $0) } }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        for cat in cats(in: host) {
+            guard let contents = cat.layer?.contents else { continue }
+            NSImage(cgImage: contents as! CGImage, size: cat.bounds.size).draw(in: cat.convert(cat.bounds, to: nil))
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
