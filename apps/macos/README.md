@@ -403,7 +403,8 @@ folder, tokens, cost and how full its context is, and its subagents below it.
 Next to the cards are four pages, on the keys 1 to 4:
 
 - **Room:** a desk for each session, with its cat and a screen that shows its
-  subagents. Click one to open its transcript.
+  subagents. The cat types while its agent works and waves when it needs you.
+  Click a desk to open its transcript.
 - **Transcript:** prompts and replies, with the model calls and tools between
   them. Click a step to see every detail.
 - **Raw events:** every event as it arrived. / searches all of its details.

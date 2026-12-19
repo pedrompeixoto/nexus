@@ -577,7 +577,10 @@ with the keys 1 to 4.
   its screen take its state's color.
 - A picture never says something that isn't also there as text: each desk has
   its session's name and state under it.
-- Cats blink while they work or wait. They're still with reduced motion.
+- A cat types on a keyboard while its agent works, and waves when it needs the
+  user. Between waves it rests, so it's noticed without being a distraction.
+  Finished and idle cats don't move. With reduced motion every cat is still,
+  with its paws on the keys or one raised.
 
 ### Search
 

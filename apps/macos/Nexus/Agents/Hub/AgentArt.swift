@@ -8,8 +8,7 @@ nonisolated enum AgentArt {
     static let cat: [PixelLayer] = [
         PixelLayer(0x080F1C, "M41 28h5v3h1v4h1v5h-2v3h-3v2h-9v-5h7v-2h1v-4h-2v-4h1zM15 32h19v3h3v3h2v6h-2v2H14v-2h-4v-6h2v-3h3z"),
         PixelLayer(0x37475E, "M43 32h3v3h1v4h-2v3h-3v2h-8v-2h7v-2h2v-3h1v-3h-1zM16 33h16v3h3v3h2v4h-2v2h-8v-1h-3v1H15v-2h-3v-4h2v-3h2z"),
-        PixelLayer(0x617792, "M44 35h3v1h-3zm-3 5h4v1h-4zM15 39h5v1h3v3h-8zm15 2h5v3h-7v-2h2z"),
-        PixelLayer(0x26354A, "M18 42h1v2h-1zm3 0h1v2h-1zm10 0h1v2h-1zm3 0h1v2h-1z"),
+        PixelLayer(0x617792, "M44 35h3v1h-3zm-3 5h4v1h-4z"),
         PixelLayer(0x080F1C, "M8 2h7v1h2v2h2v2h2v1h6V7h2V5h2V3h2V2h7v2h2v11h1v3h1v4h1v6h-1v2h-2v2h-3v2h-4v1H13v-1H9v-2H6v-2H4v-2H3v-6h1v-4h1v-3h1V4h2z"),
         PixelLayer(0x60758F, "M9 3h5v1h2v2h2v2h2v1h8V8h2V6h2V4h2V3h5v2h2v11h1v3h1v4h1v4h-1v2h-2v2h-3v2h-4v1H14v-1h-4v-2H7v-2H5v-2H4v-4h1v-4h1v-3h1V5h2z"),
         PixelLayer(0x95A9C1, "M9 4h3v1H9zm25 0h4v1h-4zM12 11h7V9h10v2h7v2H12zM6 22h1v5H6z"),
@@ -17,6 +16,49 @@ nonisolated enum AgentArt {
         PixelLayer(0x080F1C, "M12 16h24v1h2v2h1v8h-1v2h-2v1H12v-1h-2v-2H9v-8h1v-2h2z"),
         PixelLayer(0x26394E, "M12 17h24v1H13v1h-1zm-1 10h1v1h-1zm25 0h1v1h-1z"),
         PixelLayer(0xAFC0D3, "M6 23h2v1H6zm1 3h1v1H7zm33-3h2v1h-2zm0 3h1v1h-1z"),
+    ]
+
+    /// The front paws while the cat sits.
+    static let leftPaw: [PixelLayer] = [
+        PixelLayer(0x617792, "M15 39h5v1h3v3h-8z"),
+        PixelLayer(0x26354A, "M18 42h1v2h-1zm3 0h1v2h-1z"),
+    ]
+    static let rightPaw: [PixelLayer] = [
+        PixelLayer(0x617792, "M30 41h5v3h-7v-2h2z"),
+        PixelLayer(0x26354A, "M31 42h1v2h-1zm3 0h1v2h-1z"),
+    ]
+
+    /// The keyboard a working cat types on, and a paw that's on its keys. The
+    /// other paw is the same picture, moved by `typingReach`.
+    static let catKeyboard: [PixelLayer] = [
+        PixelLayer(0x080F1C, "M9 42h31v6H9z"),
+        PixelLayer(0x4A607D, "M10 43h29v4H10z"),
+        PixelLayer(0xA2B3CC, "M11 44h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zm3 0h2v1h-2zM12 46h3v.5h-3zm4 0h16v.5H16zm17 0h3v.5h-3z"),
+    ]
+    static let typingPaw: [PixelLayer] = [
+        PixelLayer(0x080F1C, "M13 38h7v1h1v6h-1v1h-7v-1h-1v-6h1z"),
+        PixelLayer(0x95A9C1, "M13 39h7v6h-7z"),
+        PixelLayer(0xC6D5E8, "M14 39h5v1h-5z"),
+        PixelLayer(0x35465D, "M15 43h1v2h-1zm2 0h1v2h-1z"),
+    ]
+    static let typingReach: CGFloat = 16
+    static let typingLift: CGFloat = -3
+
+    /// A raised paw at the outer end of a wave. At the inner end it's the same
+    /// picture, moved by `waveReach`, on its own arm.
+    static let wavingPaw: [PixelLayer] = [
+        PixelLayer(0x080F1C, "M2 15h6v1h1v1h1v6h-1v1h-1v1h-6v-1h-1v-1h-1v-6h1v-1h1z"),
+        PixelLayer(0x95A9C1, "M2 16h6v1h1v6h-1v1h-6v-1h-1v-6h1z"),
+    ]
+    static let wavingPads = PixelPath("M3 20h4v3h-4zm-1-2h1v1h-1zm2-1h2v1h-2zm3 1h1v1h-1z")
+    static let waveReach = CGPoint(x: 2, y: -3)
+    static let outerArm: [PixelLayer] = [
+        PixelLayer(0x080F1C, "M3 24h6v3h2v4h1v4h2v5H7v-5H5v-4H4v-4H3z"),
+        PixelLayer(0x95A9C1, "M4 23h4v5h2v4h1v4h2v3H8v-3H6v-4H5v-4H4z"),
+    ]
+    static let innerArm: [PixelLayer] = [
+        PixelLayer(0x080F1C, "M5 21h6v6h1v7h2v6H7v-5H6v-6H5z"),
+        PixelLayer(0x95A9C1, "M6 20h4v8h1v7h2v4H8v-5H7v-6H6z"),
     ]
 
     static let collar = PixelPath("M21 36h8v2h-8z")
@@ -82,9 +124,15 @@ nonisolated enum AgentArt {
         PixelLayer(0x263951, "M7 91h58v2H7zm0 2h7v8H7zm51 0h7v8h-7z"),
         PixelLayer(0x3D5473, "M14 92h44v8H14z"),
         PixelLayer(0x536C8B, "M15 92.5h42v.5H15zm0 6h42v.5H15zm1-4h.5v.5H16zm39 0h.5v.5H55z"),
-        PixelLayer(0x263951, "M35 84.5h10v2H35zM61 84h4v.5h1v1h-.5v.5H65v1h-4z"),
-        PixelLayer(0xA2B3CC, "M36 85h1v.5h-1zm2 0h1v.5h-1zm2 0h1v.5h-1zm2 0h2v.5h-2zm19.5-.5h3v2h-3zm3 .5h1v.5h-1z"),
+        PixelLayer(0x263951, "M61 84h4v.5h1v1h-.5v.5H65v1h-4z"),
+        PixelLayer(0xA2B3CC, "M61.5 84.5h3v2h-3zm3 .5h1v.5h-1z"),
         PixelLayer(0xC6D5E8, "M62 84.5h2.5v.5H62z"),
+    ]
+
+    /// In front of the monitor, until the cat pulls it over to type.
+    static let deskKeyboard: [PixelLayer] = [
+        PixelLayer(0x263951, "M35 84.5h10v2H35z"),
+        PixelLayer(0xA2B3CC, "M36 85h1v.5h-1zm2 0h1v.5h-1zm2 0h1v.5h-1zm2 0h2v.5h-2z"),
     ]
 
     static let questionMark = PixelPath("M1 0h3v1h1v2H4v1H3v1H2V3h2V1H1v1H0V1h1zm1 6h1v1H2z")
