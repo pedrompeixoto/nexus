@@ -9,6 +9,7 @@ nonisolated struct AgentInsights: Equatable, Sendable {
         /// The part of `value` that failed.
         var failed = 0.0
         var cost = 0.0
+        var tokens = 0
         var duration = 0.0
         /// What the line adds up, for one that folds.
         var parts: [Line] = []
@@ -23,6 +24,8 @@ nonisolated struct AgentInsights: Equatable, Sendable {
     private(set) var tools: [Line] = []
     private(set) var models: [Line] = []
     private(set) var agents: [Line] = []
+    /// Only of model calls that worked on a skill.
+    private(set) var skills: [Line] = []
     private(set) var slowest: [TelemetryEvent] = []
 
     /// `name` gives a session or subagent its name by `AgentSession` key.
@@ -32,6 +35,7 @@ nonisolated struct AgentInsights: Equatable, Sendable {
         var mcpTools: [String: [String: Line]] = [:]
         var models: [String: Line] = [:]
         var agents: [String: Line] = [:]
+        var skills: [String: Line] = [:]
         var timed: [TelemetryEvent] = []
         for event in events {
             stats.add(event)
@@ -53,6 +57,10 @@ nonisolated struct AgentInsights: Equatable, Sendable {
                 let agent = event.agentID.map { name(AgentSession.key(event.source, $0)) ?? event.agentName ?? "Subagent" }
                 let label = [session, agent].compactMap { $0 }.joined(separator: " › ")
                 agents[label, default: Line(label: label)].value += event.cost
+                if let skill = event.skill {
+                    skills[skill, default: Line(label: skill)].value += event.cost
+                    skills[skill]?.tokens += event.inputTokens + event.outputTokens
+                }
                 timed.append(event)
             default:
                 break
@@ -68,6 +76,7 @@ nonisolated struct AgentInsights: Equatable, Sendable {
         if let mcp = tools[Self.mcp], !self.tools.contains(mcp) { self.tools[Self.maxLines - 1] = mcp }
         self.models = sorted(models)
         self.agents = sorted(agents)
+        self.skills = sorted(skills)
         slowest = Array(timed.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }.prefix(Self.maxLines))
     }
 

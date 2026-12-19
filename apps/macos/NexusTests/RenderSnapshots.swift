@@ -316,8 +316,9 @@ enum AgentFixtures {
         func event(_ name: String, _ session: String, agent: String? = nil, prompt: String, minutesAgo: Double, _ attributes: [String: TelemetryValue]) -> TelemetryEvent {
             TelemetryFixtures.event(name, session: session, agent: agent, prompt: prompt, after: now - minutesAgo * 60, attributes)
         }
-        func call(_ session: String, agent: String? = nil, prompt: String, minutesAgo: Double, cached: Double, cost: Double, model: String = "claude-opus-5-5") -> TelemetryEvent {
+        func call(_ session: String, agent: String? = nil, prompt: String, minutesAgo: Double, cached: Double, cost: Double, model: String = "claude-opus-5-5", skill: String = "") -> TelemetryEvent {
             event("api_request", session, agent: agent, prompt: prompt, minutesAgo: minutesAgo, [
+                "skill.name": .text(skill),
                 "model": .text(model), "input_tokens": .number(1200), "cache_read_tokens": .number(cached), "output_tokens": .number(840),
                 "cost_usd": .number(cost), "context_window_size": .number(200_000), "duration_ms": .number(cached / 10),
             ])
@@ -343,9 +344,9 @@ enum AgentFixtures {
             call("lead", prompt: "a", minutesAgo: 89.8, cached: 24_000, cost: 0.11),
             event("assistant_response", "lead", prompt: "a", minutesAgo: 89.7, ["response": .text("Three issues: PER-118, PER-120 and PER-119. PER-119 is blocked by PER-120.")]),
             event("user_prompt", "lead", prompt: "b", minutesAgo: 41, ["prompt": .text("Take PER-118 and PER-120. Use one subagent for each and show me the diffs before you open any PR.")]),
-            call("lead", prompt: "b", minutesAgo: 40.8, cached: 61_000, cost: 0.42),
+            call("lead", prompt: "b", minutesAgo: 40.8, cached: 61_000, cost: 0.42, skill: "dev-loop"),
             tool("lead", "Read", #"{"file_path":"/Users/example/Projects/orbit/DESIGN.md"}"#, prompt: "b", minutesAgo: 40.6, seconds: 0.02),
-            call("lead", agent: "w1", prompt: "b", minutesAgo: 22, cached: 38_000, cost: 0.3, model: "claude-sonnet-5-5"),
+            call("lead", agent: "w1", prompt: "b", minutesAgo: 22, cached: 38_000, cost: 0.3, model: "claude-sonnet-5-5", skill: "dev-loop"),
             tool("lead", "Bash", #"{"command":"swift test --filter SettingsSyncTests"}"#, agent: "w1", prompt: "b", minutesAgo: 12, seconds: 48, failed: true),
             tool("lead", "Edit", #"{"file_path":"/Users/example/Projects/orbit/SettingsSync.swift"}"#, agent: "w1", prompt: "b", minutesAgo: 8, seconds: 0.1),
             tool("lead", "Bash", #"{"command":"swift test --filter SettingsSyncTests"}"#, agent: "w1", prompt: "b", minutesAgo: 4, seconds: 51),
@@ -356,8 +357,8 @@ enum AgentFixtures {
             call("orbit", prompt: "c", minutesAgo: 24, cached: 52_000, cost: 0.37),
             tool("orbit", "Grep", #"{"pattern":"SyncTests"}"#, prompt: "c", minutesAgo: 23, seconds: 0.3),
             event("api_error", "orbit", prompt: "c", minutesAgo: 14, ["model": .text("claude-opus-5-5"), "status_code": .text("529"), "error": .text("Overloaded")]),
-            call("orbit", prompt: "c", minutesAgo: 2, cached: 88_000, cost: 0.33),
-            call("atlas", prompt: "d", minutesAgo: 9, cached: 20_000, cost: 0.12),
+            call("orbit", prompt: "c", minutesAgo: 2, cached: 88_000, cost: 0.33, skill: "code-review"),
+            call("atlas", prompt: "d", minutesAgo: 9, cached: 20_000, cost: 0.12, skill: "create-pr"),
         ]
         telemetry.receive(events.sorted { $0.time < $1.time })
     }

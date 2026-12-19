@@ -242,6 +242,23 @@ struct AgentCardTests {
         #expect(insights.stats.toolCalls == 3)
     }
 
+    @Test func addsUpTheCostOfEachSkillWithItsSubagents() {
+        func call(_ skill: String?, cost: Double, agent: String? = nil) -> TelemetryEvent {
+            var attributes: [String: TelemetryValue] = ["cost_usd": .number(cost), "input_tokens": .number(10), "output_tokens": .number(5)]
+            attributes["skill.name"] = skill.map { .text($0) }
+            return TelemetryFixtures.event("api_request", agent: agent, attributes)
+        }
+        let insights = AgentInsights([
+            call("create-pr", cost: 0.25), call("code-review", cost: 0.5), call("code-review", cost: 1, agent: "a1"),
+            call(nil, cost: 4), call("", cost: 4),
+            TelemetryFixtures.event("skill_activated", ["skill.name": .text("unused")]),
+        ]) { _ in nil }
+        #expect(insights.skills.map(\.label) == ["code-review", "create-pr"])
+        #expect(insights.skills.map(\.value) == [1.5, 0.25])
+        #expect(insights.skills.map(\.tokens) == [30, 15])
+        #expect(AgentInsights([call(nil, cost: 1)]) { _ in nil }.skills.isEmpty)
+    }
+
     @Test func countsMCPToolsTogetherAndByServer() {
         func tool(_ name: String, _ parameters: String? = nil, success: String = "true") -> TelemetryEvent {
             var attributes: [String: TelemetryValue] = ["tool_name": .text(name), "success": .text(success)]

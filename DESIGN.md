@@ -571,6 +571,8 @@ with the keys 1 to 4.
 - Cards that need the user come first, as [list rows](#list-row) do.
 - ↵ opens the selected session's transcript, / searches the events, and esc
   clears the selection.
+- Insights lists the cost of each agent and each skill, the most expensive
+  first. Without any skill, that list is left out.
 - Insights adds up all MCP calls in one line of its tools. The line has a
   disclosure chevron and opens in place, with m, to a line for each server and
   under it one for each of its tools. Each level is indented by `space.lg`, its
