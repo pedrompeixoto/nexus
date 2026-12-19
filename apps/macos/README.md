@@ -235,7 +235,9 @@ saves nothing.
 r reviews the selected pull request with Claude Code on this Mac, t opens the
 finished review's session in Terminal, and x stops or removes it. The row's
 button, its context menu and the command palette do the same. The first review
-of a repo asks for its local clone, and Nexus remembers the folder.
+of a repo asks for its local clone, and Nexus remembers the folder. When a
+review is ready, Nexus alerts you in the chosen alert style, and clicking the
+notification selects its pull request.
 
 1. Nexus fetches the pull request's latest commit (`refs/pull/<number>/head`)
    into your clone and adds a separate worktree for it. Your branch, index and
@@ -395,8 +397,13 @@ Next to the cards are four pages, on the keys 1 to 4:
 Select a card or a subagent (j and k) to see only its events, and press esc to
 see them all again. A branch that names a Linear issue, such as
 `feature/per-102-...`, shows `PER-102`; o opens it once **Linear workspace** is
-set in Settings. Sessions that need you sort first, and Nexus alerts you in the
-chosen alert style when one starts waiting for you.
+set in Settings. Sessions that need you sort first.
+
+Nexus alerts you in the chosen alert style when a session starts waiting for
+you, and when it finishes its turn. A turn that you interrupted or that failed
+doesn't alert, and one that leaves subagents running alerts once they're done
+too. A babysitter only alerts when it needs you, since it ends a turn after
+every event.
 
 **Settings › Agents › Connect** shows the hook and the environment
 variables it adds to `~/.claude/settings.json`, and adds them only when you
