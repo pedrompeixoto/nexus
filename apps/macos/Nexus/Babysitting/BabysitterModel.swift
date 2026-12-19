@@ -199,14 +199,16 @@ final class BabysitterModel {
         for var babysitter in babysitters.values where babysitter.isRunning {
             guard let directory = directory(of: babysitter), let openedAt = babysitter.openedAt else { continue }
             if babysitter.process == nil {
-                if let process = Self.process(in: directory) {
+                // Read once: the session can write it at any time, so a second look may not agree with the first.
+                if let pid = Self.processID(in: directory) {
+                    guard let process = ProcessIdentity(pid: pid) else {
+                        // Too short to be seen running, such as when the folder wasn't trusted.
+                        fail(&babysitter, .sessionEnded)
+                        continue
+                    }
                     babysitter.process = process
                     babysitter.status = .watching
                     update(babysitter)
-                } else if FileManager.default.fileExists(atPath: directory.pid.path) {
-                    // Too short to be seen running, such as when the folder wasn't trusted.
-                    fail(&babysitter, .sessionEnded)
-                    continue
                 } else if now().timeIntervalSince(openedAt) > Self.openTimeout {
                     let name = terminal(of: babysitter.id).name
                     fail(&babysitter, .couldNotStart("\(name) didn't start the session. Open \(name) to see if it's waiting for something, then try again."))
@@ -395,16 +397,16 @@ final class BabysitterModel {
             await prepare?.value
             // The terminal may not have started it yet, and then it shouldn't.
             try? FileManager.default.removeItem(at: directory.script)
-            await (babysitter.process ?? Self.process(in: directory))?.stop(grace: ReviewsModel.stopGrace)
+            await (babysitter.process ?? Self.processID(in: directory).flatMap(ProcessIdentity.init(pid:)))?.stop(grace: ReviewsModel.stopGrace)
             await workspace.remove(worktree: directory.worktree, from: root)
             try? FileManager.default.removeItem(at: directory.url)
         }
     }
 
-    private static func process(in directory: BabysitDirectory) -> ProcessIdentity? {
+    /// Nil until the session starts.
+    private static func processID(in directory: BabysitDirectory) -> Int32? {
         (try? String(contentsOf: directory.pid, encoding: .utf8))
             .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .flatMap(ProcessIdentity.init(pid:))
     }
 
     private func track(_ work: @escaping () async -> Void) {
