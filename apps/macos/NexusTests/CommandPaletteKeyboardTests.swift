@@ -127,6 +127,35 @@ struct CommandPaletteKeyboardTests {
         harness.controller.close()
     }
 
+    @Test func theListFitsItsRowsAndShowsTheSelectedOne() async throws {
+        let harness = try Harness(extraItems: 200)
+        harness.controller.open()
+        let model = try #require(harness.controller.model)
+        let panel = try #require(harness.window.childWindows?.first)
+        func list() throws -> NSScrollView { try #require(panel.contentView?.firstDescendant(NSScrollView.self)) }
+        func contentHeight() throws -> CGFloat { try #require(list().documentView).frame.height }
+
+        model.query = "thing one"
+        try await waitUntil("one row fits") { try list().frame.height < 3 * Size.row && list().frame.height == contentHeight() }
+        #expect(model.rows.count == 1)
+        let short = try list().frame.height
+        #expect(short > Size.row)
+
+        model.query = "extra"
+        let tallest = CommandPaletteController.maxResultsHeight(in: harness.window)
+        try await waitUntil("many rows fill the list") { try abs(list().frame.height - tallest) < 1 }
+        #expect(model.rows.count > 20)
+
+        while model.selectedIndex < model.rows.count - 1 { _ = model.handle(.down) }
+        try await waitUntil("the last row shows") { try list().documentVisibleRect.maxY >= contentHeight() - Size.row / 2 }
+        while model.selectedIndex > 0 { _ = model.handle(.up) }
+        try await waitUntil("the first row shows") { try list().documentVisibleRect.minY < Size.row }
+
+        model.query = "thing one"
+        try await waitUntil("the list shrinks again") { try list().frame.height == short }
+        harness.controller.close()
+    }
+
     @Test func returnRunsTheSelectedRowClosesAndRemembersTheItem() throws {
         let harness = try Harness()
         harness.controller.open()
@@ -157,7 +186,7 @@ private struct Harness {
     let controller: CommandPaletteController
     let log = Log()
 
-    init(width: CGFloat = 900) throws {
+    init(width: CGFloat = 900, extraItems: Int = 0) throws {
         window = NSWindow(
             contentRect: CGRect(x: -30000, y: -30000, width: width, height: 600),
             styleMask: [.titled, .resizable],
@@ -175,7 +204,7 @@ private struct Harness {
                 .item("thing/one", group: "Things", title: "Thing one", systemImage: "circle", actions: [
                     .action("thing/one/copy", title: "Copy Name", systemImage: "doc.on.doc", shortcut: "⇧⌘C") { log.add("copy one") },
                 ]) { log.add("open one") },
-            ]
+            ] + (0 ..< extraItems).map { .item("extra/\($0)", group: "Extras", title: "Extra \($0)", systemImage: "circle") {} }
         }, actions: {
             ["A", "B", "C"].map { name in .action("action/\(name)", title: "Action \(name)", systemImage: "circle") { log.add(name) } }
         }))
@@ -208,6 +237,21 @@ private struct Harness {
 
     func pressEscape() throws {
         try type(key("\u{1B}", keyCode: 53))
+    }
+}
+
+@MainActor
+private func waitUntil(_ what: Comment, _ condition: () throws -> Bool) async throws {
+    for _ in 0 ..< 400 where try !condition() { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(try condition(), what)
+}
+
+private extension NSView {
+    func firstDescendant<View: NSView>(_: View.Type) -> View? {
+        for view in subviews {
+            if let found = view as? View ?? view.firstDescendant(View.self) { return found }
+        }
+        return nil
     }
 }
 

@@ -54,7 +54,8 @@ struct CommandPaletteView: View {
     private var results: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                // Lazy, so a key only costs the rows in view.
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if model.rows.isEmpty {
                         noResults
                     } else {
@@ -197,13 +198,22 @@ private struct PaletteRowView: View {
         guard !matches.isEmpty else { return AttributedString(text) }
         let matched = Set(matches)
         var result = AttributedString()
-        for (offset, character) in text.enumerated() {
-            var piece = AttributedString(String(character))
-            if matched.contains(offset) {
-                piece.foregroundColor = Color.accent
-            }
+        var run = ""
+        var runIsMatched = false
+        func endRun() {
+            var piece = AttributedString(run)
+            if runIsMatched { piece.foregroundColor = Color.accent }
             result += piece
+            run = ""
         }
+        for (offset, character) in text.enumerated() {
+            if matched.contains(offset) != runIsMatched {
+                endRun()
+                runIsMatched.toggle()
+            }
+            run.append(character)
+        }
+        endRun()
         return result
     }
 }
