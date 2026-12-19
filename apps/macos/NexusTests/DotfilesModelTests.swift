@@ -113,6 +113,48 @@ struct GitRemoteTests {
 }
 
 struct DotfilesLogTests {
+    @Test func aLongLineInManyPiecesStaysFast() {
+        let pieces = 16_000
+        for piece in ["........", "\u{1B}[32m........\u{1B}[0m"] {
+            var log = DotfilesLog()
+            let time = ContinuousClock().measure {
+                for _ in 0 ..< pieces { log.appendOutput(Data(piece.utf8)) }
+            }
+            // It took 26 s when each piece went through the whole line again.
+            #expect(time < .seconds(3))
+            #expect(log.text == String(repeating: ".", count: 8 * pieces))
+            #expect(log.lines.allSatisfy { $0.text.count <= DotfilesLog.maxLineLength })
+        }
+    }
+
+    @Test func aLongLineGoesOnInTheNextOneButCopiesAsOne() {
+        var log = DotfilesLog()
+        let long = String(repeating: "é", count: DotfilesLog.maxLineLength + 5)
+        log.appendOutput(Data("before\n\(long)\nafter\n".utf8))
+        #expect(log.lines.map(\.text.count) == [6, DotfilesLog.maxLineLength, 5, 5])
+        #expect(log.lines.map(\.continuesLine) == [false, false, true, false])
+        #expect(log.text == "before\n\(long)\nafter")
+    }
+
+    @Test func keepsTheNewestLinesAndSaysHowManyItLeftOut() {
+        var log = DotfilesLog()
+        let count = DotfilesLog.maxLines * 2
+        for number in 1 ... count { log.appendOutput(Data("line \(number)\n".utf8)) }
+        #expect(log.lines.count <= DotfilesLog.maxLines + DotfilesLog.maxLines / 10)
+        #expect(log.lines.count + log.droppedLines == count)
+        #expect(log.lines.last?.text == "line \(count)")
+        #expect(Set(log.lines.map(\.id)).count == log.lines.count)
+        #expect(log.text.hasPrefix("The first \(log.droppedLines.formatted()) lines were left out.\nline \(log.droppedLines + 1)\n"))
+    }
+
+    @Test func showsAnEscapeSequenceThatNeverEnds() {
+        var log = DotfilesLog()
+        log.appendOutput(Data("ok\u{1B}[3".utf8))
+        #expect(log.lines.map(\.text) == ["ok"])
+        log.appendOutput(Data("\nnext".utf8))
+        #expect(log.lines.map(\.text) == ["ok\u{1B}[3", "next"])
+    }
+
     @Test func splitsOutputIntoLinesAcrossChunks() {
         var log = DotfilesLog()
         log.appendCommand("git fetch")
