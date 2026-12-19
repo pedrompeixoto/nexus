@@ -206,6 +206,71 @@ struct ReviewsModelTests {
         #expect(!model.isReviewing(sessionID: try #require(model["pr"]?.sessionID)))
     }
 
+    @Test func closingTheSessionWhileItsSubagentsRunIsntTheEndOfTheReview() async throws {
+        try installClaude(then: "\(Self.stop(waiting: true)); exit 0")
+        let model = model()
+        model.start(pr)
+        try await untilDone(model)
+        #expect(model["pr"]?.problem == .sessionEnded)
+        #expect(model["pr"]?.fix == .openSession)
+    }
+
+    /// Such as when the user interrupted it with a question.
+    @Test func aTurnThatDidntFinishTheReviewIsntReady() async throws {
+        let unfinished = #"echo '{"structured_output":{"complete":false,"findings":[]}}'"#
+        try installClaude(
+            then: "\(Self.stop()); while [ ! -f \"$out/go\" ]; do sleep 0.05; done; hook UserPromptSubmit '{}'; \(Self.stop()); exec sleep 600",
+            drafting: unfinished
+        )
+        let model = model()
+        model.start(pr)
+        try await until { model.tick(); return model["pr"]?.needsUser == true }
+        await model.settle()
+        model.tick()
+        #expect(model["pr"]?.status == .reviewing)
+        #expect(recorder.alerts.map(\.title) == ["Review needs you"])
+
+        let go = try folder(model).appendingPathComponent("go")
+        // Only the replies are drafted differently now; the session still runs.
+        try installClaude()
+        try write("", to: go)
+        try await untilDone(model)
+        #expect(model["pr"]?.status == .ready)
+        #expect(model["pr"]?.needsUser == nil)
+        #expect(recorder.alerts.map(\.title) == ["Review needs you", "Review ready"])
+    }
+
+    @Test func anAPIErrorNeedsTheUser() async throws {
+        try installClaude(then: #"hook StopFailure '{"last_assistant_message":"Credit balance is too low"}'; exec sleep 600"#)
+        let model = model()
+        model.start(pr)
+        try await until { model.tick(); return model["pr"]?.needsUser == true }
+        await model.settle()
+        model.tick()
+        await model.settle()
+        #expect(model["pr"]?.status == .reviewing)
+        #expect(recorder.alerts.map(\.body) == ["Credit balance is too low"])
+    }
+
+    @Test func aProcessThatGotTheSessionsIDLaterIsntStopped() async throws {
+        try installClaude()
+        sessions.opens = false
+        let model = model()
+        model.start(pr)
+        await model.settle()
+        let other = Process()
+        other.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        other.arguments = ["600"]
+        try other.run()
+        defer { other.terminate() }
+        let pid = try folder(model).appendingPathComponent("pid")
+        try write("\(other.processIdentifier)", to: pid)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: pid.path)
+        model.remove("pr")
+        await model.settle()
+        #expect(other.isRunning)
+    }
+
     @Test func saysWhenTheSessionNeedsTheUser() async throws {
         try installClaude(then: "exec sleep 600")
         let model = model()
@@ -316,6 +381,8 @@ struct ReviewsModelTests {
             Issue.record("\(String(describing: model["pr"]?.status))")
             return
         }
+        // So it can't start later, with nobody following it.
+        #expect(file("review.command", model) == nil)
     }
 
     // MARK: What's missing

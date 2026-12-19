@@ -255,8 +255,10 @@ runs stays in the one it was opened in.
    copy could change what the review does.
 3. Once the session ends its turn with no subagents still running, Claude writes
    a reply for each finding, in the background and in a copy of the session. If
-   that fails, the review's last message is the draft. The session stays open,
-   so you can ask it more.
+   that fails, the review's last message is the draft. If the review isn't done,
+   such as when you interrupted it or the API failed, the row says Needs me until
+   you go on in the session. The session stays open afterwards, so you can ask it
+   more.
 4. The worktree and the replies stay in
    `~/Library/Application Support/Nexus/Reviews/` until you remove the review.
    Nothing goes to GitHub until you post a reply.
@@ -277,8 +279,9 @@ allow that. Claude Code also reads the `.claude/` folder and `.mcp.json` of the
 pull request. Its hooks run on this Mac once you trust the repo, which Claude Code
 may ask only once, so only review pull requests from people you trust.
 
-Nexus adds two hooks with `--settings`, which tell it when the session got its
-prompt and when a turn ended (`ReviewCommand.settings`). Making the worktree runs
+Nexus adds hooks with `--settings`, which tell it when the session got a prompt
+and when a turn ended or failed (`ReviewCommand.settings`). With
+`disableAllHooks` in your settings, Nexus can't tell when a review is ready. Making the worktree runs
 no Git hooks.
 
 A review goes on in its terminal when Nexus quits, and Nexus picks it up again at

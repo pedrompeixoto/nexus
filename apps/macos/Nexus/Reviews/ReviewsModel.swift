@@ -227,13 +227,15 @@ final class ReviewsModel {
             // Nothing left to look at.
         } else if let process = review.process {
             didEnd = !process.isRunning
-        } else if let pid = Self.processID(in: directory) {
+        } else if FileManager.default.fileExists(atPath: directory.pid.path) {
             // Nil for one too short to be seen running, such as when the folder wasn't trusted.
-            review.process = ProcessIdentity(pid: pid)
+            review.process = Self.process(in: directory)
             didEnd = review.process == nil
         } else if let openedAt = review.openedAt, now().timeIntervalSince(openedAt) > Self.openTimeout {
             didEnd = true
             didStart = false
+            // Nobody would follow a session that starts after this.
+            try? FileManager.default.removeItem(at: directory.script)
         }
         let terminal = (review.terminal ?? .terminal).name
         if didEnd { Self.close(&review) }
@@ -243,7 +245,8 @@ final class ReviewsModel {
             return
         }
         // After looking at the process, so a turn that ended just before it did isn't missed.
-        if let turn = ReviewTurn.last(in: directory), didEnd || !turn.isWaiting {
+        let turn = ReviewTurn.read(directory.lastTurn) ?? ReviewTurn.read(directory.draftedTurn)
+        if let turn, !turn.isWaiting {
             review.needsUser = nil
             update(review)
             draftReplies(review, directory: directory)
@@ -252,8 +255,15 @@ final class ReviewsModel {
                 "\(terminal) didn't start the session. Open \(terminal) to see if it's waiting for something, then try again."
             ))
         } else {
-            review.needsUser = review.sessionID.flatMap(sessionStatus) == .needsMe ? true : nil
+            let stopped = ReviewTurn.read(directory.stopped)
+            review.needsUser = stopped != nil || review.sessionID.flatMap(sessionStatus) == .needsMe ? true : nil
             if review != before { update(review) }
+            // The Agents screen alerts about questions, but not about these.
+            if let stopped, before.needsUser != true, let alerts {
+                let why = AgentMessage.line(stopped.message) ?? "Claude stopped before the review was done."
+                let alert = ReviewAlerts.stopped(review, why: why)
+                track { await alerts.deliver([alert]) }
+            }
         }
     }
 
@@ -351,7 +361,8 @@ final class ReviewsModel {
         )
         do {
             try directory.create()
-            for leftover in [directory.pid] + (isDone ? [] : [directory.lastTurn]) { try? manager.removeItem(at: leftover) }
+            let turns = isDone ? [] : [directory.lastTurn, directory.draftedTurn, directory.stopped]
+            for leftover in [directory.pid] + turns { try? manager.removeItem(at: leftover) }
             try ReviewCommand.settings(directory: directory).write(to: directory.settings, options: .atomic)
             try TerminalScript(
                 arguments: [claude.path] + (resumes ? command.resumeArguments(isDone: isDone) : command.reviewArguments),
@@ -382,28 +393,45 @@ final class ReviewsModel {
         openTerminal(directory.script, terminal)
     }
 
-    /// Nil until the session starts.
-    private static func processID(in directory: ReviewDirectory) -> Int32? {
-        (try? String(contentsOf: directory.pid, encoding: .utf8))
-            .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    /// Nil unless the session runs. It wrote the file itself, so a process that
+    /// started later is another program that got the same ID.
+    private static func process(in directory: ReviewDirectory) -> ProcessIdentity? {
+        guard let text = try? String(contentsOf: directory.pid, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let written = try? FileManager.default.attributesOfItem(atPath: directory.pid.path)[.modificationDate] as? Date,
+              let process = ProcessIdentity(pid: pid), process.startedAt <= written.timeIntervalSince1970 + 1
+        else { return nil }
+        return process
     }
 
     /// Has an agent write a reply for each of the review's findings, and then
-    /// the review is ready. Without them, the review's own text has to do, so
+    /// the review is ready, unless that agent says it isn't done. Without them, the review's own text has to do, so
     /// this never fails a review.
     private func draftReplies(_ review: Review, directory: ReviewDirectory) {
         guard let sessionID = review.sessionID, drafting.insert(review.runID).inserted else { return }
         let runID = review.runID
+        let manager = FileManager.default
+        if manager.fileExists(atPath: directory.lastTurn.path) {
+            try? manager.removeItem(at: directory.draftedTurn)
+            try? manager.moveItem(at: directory.lastTurn, to: directory.draftedTurn)
+        }
         track {
             let drafts = await self.drafts(runID, sessionID: sessionID, target: review.target, directory: directory)
             // Not if Nexus is quitting, or the review was removed.
             guard self.drafting.remove(runID) != nil else { return }
             self.drafters[runID] = nil
-            self.finish(runID, findings: drafts ?? Self.findings(inReviewOf: directory))
+            if let output = drafts, ReviewFinding.isReviewUnfinished(in: output) {
+                // Waits for the next turn, which the user has to start.
+                try? Data("{}".utf8).write(to: directory.stopped, options: .atomic)
+                try? manager.removeItem(at: directory.draftedTurn)
+                return
+            }
+            let findings = drafts.flatMap { ReviewFinding.drafts(from: $0, worktree: directory.worktree.path) }
+            self.finish(runID, findings: findings ?? Self.findings(inReviewOf: directory))
         }
     }
 
-    private func drafts(_ runID: UUID, sessionID: String, target: ReviewTarget, directory: ReviewDirectory) async -> [ReviewFinding]? {
+    private func drafts(_ runID: UUID, sessionID: String, target: ReviewTarget, directory: ReviewDirectory) async -> Data? {
         guard let claude = locator.claude() else { return nil }
         let command = ReviewCommand(
             claude: claude, pullRequest: target, sessionID: sessionID, skill: ReviewCommand.defaultSkill, settingsFile: directory.settings
@@ -421,12 +449,11 @@ final class ReviewsModel {
         }
         let status = await agent.exitStatus()
         timeout.cancel()
-        guard status == 0, let data = try? Data(contentsOf: directory.drafts) else { return nil }
-        return ReviewFinding.drafts(from: data, worktree: directory.worktree.path)
+        return status == 0 ? try? Data(contentsOf: directory.drafts) : nil
     }
 
     private static func findings(inReviewOf directory: ReviewDirectory) -> [ReviewFinding] {
-        let text = ReviewTurn.last(in: directory)?.message ?? (try? String(contentsOf: directory.oldReview, encoding: .utf8)) ?? ""
+        let text = ReviewTurn.read(directory.draftedTurn)?.message ?? (try? String(contentsOf: directory.oldReview, encoding: .utf8)) ?? ""
         return ReviewFinding.drafts(fromReview: text, worktree: directory.worktree.path)
     }
 
@@ -494,7 +521,7 @@ final class ReviewsModel {
             try? FileManager.default.removeItem(at: directory.script)
             await drafter?.stop(grace: Self.stopGrace)
             if review.openedAt != nil {
-                await (review.process ?? Self.processID(in: directory).flatMap(ProcessIdentity.init(pid:)))?.stop(grace: Self.stopGrace)
+                await (review.process ?? Self.process(in: directory))?.stop(grace: Self.stopGrace)
             }
             await workspace.remove(worktree: directory.worktree, from: root)
             try? FileManager.default.removeItem(at: directory.url)

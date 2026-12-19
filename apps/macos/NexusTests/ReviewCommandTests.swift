@@ -33,7 +33,9 @@ struct ReviewCommandTests {
 
     @Test(arguments: [
         (#"{"last_assistant_message":"Done","background_tasks":[]}"#, "Done", false), (#"{"last_assistant_message":"Done"}"#, "Done", false),
-        (#"{"last_assistant_message":"Waiting","background_tasks":[{"id":"1","type":"subagent"}]}"#, "Waiting", true), ("{}", "", false),
+        (#"{"last_assistant_message":"Waiting","background_tasks":[{"id":"1","type":"subagent"}]}"#, "Waiting", true),
+        // A dev server that's left running.
+        (#"{"last_assistant_message":"Done","background_tasks":[{"id":"1","type":"shell"}]}"#, "Done", false), ("{}", "", false),
     ])
     func aTurnThatWaitsForSubagentsIsntTheLast(payload: String, message: String, isWaiting: Bool) throws {
         let turn = try JSONDecoder().decode(ReviewTurn.self, from: Data(payload.utf8))

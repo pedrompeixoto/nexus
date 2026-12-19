@@ -69,11 +69,12 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
         severity; problem: what's wrong and what happens because of it, in a sentence or two; and reply: the comment to post \
         on that line, written to the author by the person who reviews. Keep a reply short and plain. Say what goes wrong, \
         suggest a fix, and don't repeat the file and line. Only include what your review reported. \
-        If it reported nothing, return an empty list.
+        If it reported nothing, return an empty list. Set complete to false if the review itself isn't done, such as when \
+        it was interrupted, or when you ended with a question or with an answer to something else.
         """
 
     static let draftSchema = #"""
-        {"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","items":\#
+        {"type":"object","additionalProperties":false,"required":["complete","findings"],"properties":{"complete":{"type":"boolean"},"findings":{"type":"array","items":\#
         {"type":"object","additionalProperties":false,"required":["severity","problem","reply"],"properties":{\#
         "file":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["important","minor"]},\#
         "problem":{"type":"string"},"reply":{"type":"string"}}}}}}
@@ -85,12 +86,18 @@ nonisolated struct ReviewCommand: Equatable, Sendable {
         func hook(_ command: String) -> [[String: Any]] {
             [["hooks": [["type": "command", "command": command, "timeout": 5]]]]
         }
-        let new = shellQuoted(directory.lastTurn.path + ".new")
+        // Moved into place, so Nexus never reads half of it.
+        func save(to file: URL) -> String {
+            let new = shellQuoted(file.path + ".new")
+            return "cat > \(new) && mv \(new) \(shellQuoted(file.path))"
+        }
+        let goesOn = "rm -f \(shellQuoted(directory.stopped.path))"
         let settings: [String: Any] = [
             "hooks": [
-                "UserPromptSubmit": hook("touch \(shellQuoted(directory.started.path))"),
-                // Moved into place, so Nexus never reads half of it.
-                "Stop": hook("cat > \(new) && mv \(new) \(shellQuoted(directory.lastTurn.path))"),
+                "UserPromptSubmit": hook("touch \(shellQuoted(directory.started.path)); \(goesOn)"),
+                "Stop": hook("\(goesOn); \(save(to: directory.lastTurn))"),
+                // Instead of Stop, when the API failed.
+                "StopFailure": hook(save(to: directory.stopped)),
             ],
         ]
         // Only strings and numbers, so this can't fail.
@@ -121,6 +128,10 @@ nonisolated struct ReviewDirectory: Equatable, Sendable {
     var started: URL { url.appendingPathComponent("started") }
     /// What Claude Code told the `Stop` hook about the last turn that ended.
     var lastTurn: URL { url.appendingPathComponent("last-turn.json") }
+    /// The turn whose replies are drafted, since the session may go on meanwhile.
+    var draftedTurn: URL { url.appendingPathComponent("drafted-turn.json") }
+    /// The turn that stopped before the review was done. Gone once the session goes on.
+    var stopped: URL { url.appendingPathComponent("stopped.json") }
     var drafts: URL { url.appendingPathComponent("drafts.json") }
     var draftsLog: URL { url.appendingPathComponent("drafts.log") }
     /// The text of a review from before they ran in a terminal.
@@ -133,7 +144,10 @@ nonisolated struct ReviewDirectory: Equatable, Sendable {
 
 /// A turn of the review's session that ended.
 nonisolated struct ReviewTurn: Decodable, Sendable {
-    /// What Claude said last.
+    /// These can run for as long as the session does, such as a dev server.
+    private static let lastingTasks: Set = ["shell", "monitor"]
+
+    /// What Claude said last, or why the API failed.
     let message: String
     /// Whether it waits for work in the background, such as a subagent, and then goes on.
     let isWaiting: Bool
@@ -143,15 +157,16 @@ nonisolated struct ReviewTurn: Decodable, Sendable {
     }
 
     init(from decoder: any Decoder) throws {
-        struct Task: Decodable {}
+        struct Task: Decodable { let type: String? }
         let values = try decoder.container(keyedBy: CodingKeys.self)
         message = (try? values.decodeIfPresent(String.self, forKey: .message)) ?? ""
-        isWaiting = ((try? values.decodeIfPresent([Task].self, forKey: .backgroundTasks)) ?? []).isEmpty == false
+        let tasks = (try? values.decodeIfPresent([Task].self, forKey: .backgroundTasks)) ?? []
+        isWaiting = tasks.contains { !Self.lastingTasks.contains($0.type ?? "") }
     }
 
-    /// Nil until a turn ended.
-    static func last(in directory: ReviewDirectory) -> ReviewTurn? {
-        (try? Data(contentsOf: directory.lastTurn)).flatMap { try? JSONDecoder().decode(ReviewTurn.self, from: $0) }
+    /// Nil if there's none.
+    static func read(_ file: URL) -> ReviewTurn? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(ReviewTurn.self, from: $0) }
     }
 }
 
