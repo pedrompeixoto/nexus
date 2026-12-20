@@ -120,10 +120,11 @@ struct NotificationSettings: View {
     }
 
     private var gitHubProblem: (error: GitHubError, subject: String)? {
-        switch (commentWatcher.lastError, checkWatcher.lastError) {
+        let checks = checkWatcher.isPartial ? "failed CI on some PRs" : "failed CI"
+        return switch (commentWatcher.lastError, checkWatcher.lastError) {
         case let (error?, nil): (error, "comments")
-        case let (nil, error?): (error, "failed CI")
-        case let (error?, _?): (error, "comments and failed CI")
+        case let (nil, error?): (error, checks)
+        case let (error?, _?): (error, "comments and \(checks)")
         case (nil, nil): nil
         }
     }

@@ -395,8 +395,8 @@ It also notifies you when CI fails on an open PR that you opened or that's
 assigned to you. Once a minute it searches for those PRs, the 100 updated last,
 and counts their checks by state, so a cancelled run doesn't count as a
 failure. A PR with a failed check is then looked up for the names. It notifies
-once per commit, and again only if CI passed in between. A commit that already
-had a failure when Nexus started doesn't notify. More than three PRs in one
+once per commit, and again only if CI passed in between. Failures from before
+Nexus started don't notify. If GitHub leaves some PRs out, Settings says so. More than three PRs in one
 check become one summary. Clicking a notification opens the PR's checks; the
 summary opens github.com/pulls.
 

@@ -12,6 +12,8 @@ final class CheckWatcher {
     private(set) var lastCheck: Date?
     private(set) var isChecking = false
     private(set) var lastError: GitHubError?
+    /// Whether `lastError` is only about some of the pull requests.
+    private(set) var isPartial = false
 
     @ObservationIgnored let baseline: Date
     @ObservationIgnored private let notifier: any AlertDelivering
@@ -20,8 +22,16 @@ final class CheckWatcher {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let sleep: (Duration) async throws -> Void
 
-    /// The commit whose failure is dealt with, by pull request, until its CI passes.
-    @ObservationIgnored private var handled: [PullRequest.ID: String] = [:]
+    private struct OldFailures: Equatable {
+        let commit: String
+        let count: Int
+    }
+
+    /// The commit that alerted, by pull request, until its CI passes.
+    @ObservationIgnored private var alerted: [PullRequest.ID: String] = [:]
+    /// Failures from before `baseline`, which aren't looked up again until
+    /// their number changes. A rerun changes it too, while it runs.
+    @ObservationIgnored private var old: [PullRequest.ID: OldFailures] = [:]
     /// On its own task, since the first alert waits for the user to answer the
     /// permission prompt. Each waits for the one before.
     @ObservationIgnored private(set) var delivery: Task<Void, Never>?
@@ -31,7 +41,7 @@ final class CheckWatcher {
     init(
         notifier: any AlertDelivering,
         loader: any PullRequestChecksLoading = GitHubPullRequestChecks(),
-        activity: any PullRequestActivityLoading = GitHubPullRequestActivity(),
+        activity: any PullRequestActivityLoading = GitHubPullRequestActivity(includesComments: false),
         now: @escaping () -> Date = Date.init,
         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
@@ -60,43 +70,58 @@ final class CheckWatcher {
         isChecking = true
         defer { isChecking = false }
         do {
-            try await poll()
-            lastError = nil
+            lastError = try await poll()
+            isPartial = lastError != nil
         } catch let error where isCancellation(error) {
             return
         } catch {
             let failure = error as? GitHubError ?? .api(error.localizedDescription)
             lastError = failure
-            Self.log.info("Check failed: \(String(describing: failure), privacy: .public)")
+            isPartial = false
+        }
+        if let lastError {
+            Self.log.info("Check failed: \(String(describing: lastError), privacy: .public)")
         }
         lastCheck = now()
     }
 
-    private func poll() async throws {
-        let checks = try await loader.checks()
-        var handled = handled
+    /// Returns why it couldn't check some of the pull requests.
+    private func poll() async throws -> GitHubError? {
+        let result = try await loader.checks()
+        var problem = result.problem
+        var alerted = alerted
+        var old = old
         var failures: [FailedChecks] = []
-        var failure: (any Error)?
-        for check in checks {
+        for check in result.checks {
             let id = check.pullRequest.id
-            if check.state == .passing { handled[id] = nil }
-            guard check.state == .failing, handled[id] != check.commit else { continue }
+            guard case let .failing(count) = check.state else {
+                if check.state == .passing { alerted[id] = nil }
+                old[id] = nil
+                continue
+            }
+            let current = OldFailures(commit: check.commit, count: count)
+            guard alerted[id] != check.commit, old[id] != current else { continue }
             do {
                 let activity = try await activity.activity(of: check.pullRequest.number, in: check.pullRequest.repository)
                 // After a push or a rerun in between, the next check looks again.
                 guard activity.isOpen, activity.commit == check.commit, !activity.failedChecks.isEmpty else { continue }
-                handled[id] = check.commit
-                guard activity.failedChecks.contains(where: { $0.date.map { $0 > baseline } ?? false }) else { continue }
+                guard activity.failedChecks.contains(where: { $0.date.map { $0 > baseline } ?? false }) else {
+                    old[id] = current
+                    continue
+                }
+                alerted[id] = check.commit
+                old[id] = nil
                 failures.append(FailedChecks(pullRequest: check.pullRequest, commit: check.commit, names: activity.failedChecks.map(\.name)))
             } catch let error where isCancellation(error) {
                 throw error
             } catch {
-                // Not handled, so the next check tries this one again.
-                failure = error
+                // The next check tries this one again.
+                problem = error as? GitHubError ?? .api(error.localizedDescription)
             }
         }
-        self.handled = handled
-        Self.log.debug("\(checks.count, privacy: .public) pull requests, \(failures.count, privacy: .public) with new failures")
+        self.alerted = alerted
+        self.old = old
+        Self.log.debug("\(result.checks.count, privacy: .public) pull requests, \(failures.count, privacy: .public) with new failures")
 
         let alerts = CheckAlerts.alerts(for: failures)
         if !alerts.isEmpty {
@@ -105,6 +130,6 @@ final class CheckWatcher {
                 await notifier.deliver(alerts)
             }
         }
-        if let failure { throw failure }
+        return problem
     }
 }
