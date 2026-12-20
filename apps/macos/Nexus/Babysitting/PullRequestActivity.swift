@@ -4,8 +4,13 @@ import Foundation
 /// latest comments, with whether it's still open.
 nonisolated struct PullRequestActivity: Equatable, Sendable {
     struct FailedCheck: Equatable, Sendable {
+        /// How GitHub says that a check run or a status failed. A cancelled one didn't.
+        static let states: Set = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"]
+
         let name: String
         let url: URL?
+        /// When it failed.
+        var date: Date?
 
         /// The GitHub Actions run, for its log. Other CI only has the link.
         var run: String? { url?.path().firstMatch(of: /\/actions\/runs\/([0-9]+)/).map { String($0.1) } }
@@ -131,12 +136,14 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
 
     var tokenProvider: any GitHubTokenProviding = GHCLI()
     var client = GitHubClient()
+    /// Off for only the checks, which GitHub answers faster.
+    var includesComments = true
 
     func activity(of number: Int, in repository: String) async throws -> PullRequestActivity {
         let parts = repository.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { throw GitHubError.api("\(repository) isn't a repository.") }
         let token = try await tokenProvider.token()
-        var variables = Variables(owner: parts[0], name: parts[1], number: number)
+        var variables = Variables(owner: parts[0], name: parts[1], number: number, includesComments: includesComments)
         var (activity, next) = try await page(variables, token: token)
         for _ in 1 ..< Self.maxCheckPages {
             guard let cursor = next else { break }
@@ -162,11 +169,12 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
         let owner: String
         let name: String
         let number: Int
+        let includesComments: Bool
         var checksAfter: String?
     }
 
     static let graphQL = """
-    query PullRequestActivity($owner: String!, $name: String!, $number: Int!, $checksAfter: String) {
+    query PullRequestActivity($owner: String!, $name: String!, $number: Int!, $includesComments: Boolean!, $checksAfter: String) {
       viewer { login }
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
@@ -176,12 +184,12 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
           commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checksAfter) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              ... on CheckRun { name conclusion detailsUrl }
-              ... on StatusContext { context state targetUrl }
+              ... on CheckRun { name conclusion detailsUrl completedAt }
+              ... on StatusContext { context state targetUrl createdAt }
             }
           } } } } }
-          comments(last: 50) { nodes { fullDatabaseId author { login } body url createdAt } }
-          reviews(last: 50) { nodes { fullDatabaseId state author { login } body url submittedAt
+          comments(last: 50) @include(if: $includesComments) { nodes { fullDatabaseId author { login } body url createdAt } }
+          reviews(last: 50) @include(if: $includesComments) { nodes { fullDatabaseId state author { login } body url submittedAt
             comments(first: 50) { nodes { fullDatabaseId author { login } body url path line } } } }
         }
       }
@@ -221,12 +229,16 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
             let context: String?
             let state: String?
             let targetUrl: String?
+            let completedAt: Date?
+            let createdAt: Date?
 
             var failure: PullRequestActivity.FailedCheck? {
-                guard ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"].contains(conclusion ?? state ?? ""),
+                guard PullRequestActivity.FailedCheck.states.contains(conclusion ?? state ?? ""),
                       let name = name ?? context
                 else { return nil }
-                return PullRequestActivity.FailedCheck(name: name, url: (detailsUrl ?? targetUrl).flatMap(URL.init(string:)))
+                return PullRequestActivity.FailedCheck(
+                    name: name, url: (detailsUrl ?? targetUrl).flatMap(URL.init(string:)), date: completedAt ?? createdAt
+                )
             }
         }
         struct Comment: Decodable, Sendable {
@@ -252,8 +264,9 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
         let headRefName: String
         let headRepository: HeadRepository?
         let commits: Nodes<CommitNode>
-        let comments: Nodes<Comment>
-        let reviews: Nodes<Review>
+        /// Nil when they weren't asked for.
+        let comments: Nodes<Comment>?
+        let reviews: Nodes<Review>?
 
         var nextChecks: String? {
             let page = commits.nodes.last?.commit.statusCheckRollup?.contexts.pageInfo
@@ -261,11 +274,11 @@ nonisolated struct GitHubPullRequestActivity: PullRequestActivityLoading {
         }
 
         func activity(me: String) -> PullRequestActivity {
-            var comments = comments.nodes.compactMap { comment in
+            var comments = (comments?.nodes ?? []).compactMap { comment in
                 comment.createdAt.flatMap { Self.comment(comment.fullDatabaseId, .comment, comment.author, comment.body, comment.url, $0) }
             }
             // A review without a date isn't submitted yet.
-            for review in reviews.nodes {
+            for review in reviews?.nodes ?? [] {
                 guard let date = review.submittedAt else { continue }
                 if var summary = Self.comment(review.fullDatabaseId, .review, review.author, review.body, review.url, date) {
                     summary.requestsChanges = review.state == "CHANGES_REQUESTED"

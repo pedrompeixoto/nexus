@@ -38,7 +38,7 @@ nonisolated enum CommentAlerts {
         return Alert(
             id: "summary-" + comments.map(\.id).joined(separator: ","),
             title: title,
-            body: "From \(people(authors)).",
+            body: "From \(list(authors)).",
             spokenText: title,
             url: summaryURL
         )
@@ -92,9 +92,10 @@ nonisolated enum CommentAlerts {
         }
     }
 
-    private static func people(_ names: [String]) -> String {
+    /// The names as words. With more than three, the rest is a number.
+    static func list(_ names: [String]) -> String {
         switch names.count {
-        case 0: return "people on GitHub"
+        case 0: return ""
         case 1: return names[0]
         case 2: return "\(names[0]) and \(names[1])"
         case 3: return "\(names[0]), \(names[1]) and \(names[2])"

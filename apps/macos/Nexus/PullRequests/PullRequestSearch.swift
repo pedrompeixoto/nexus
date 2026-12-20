@@ -62,7 +62,7 @@ nonisolated struct GitHubPullRequestSearch: PullRequestLoading {
     }
 
     /// Also returns how many it asked for in the end.
-    private func search(
+    func search(
         _ query: String, from start: PullRequestPageStart, token: String
     ) async throws -> (result: GraphQLResult<SearchResponse>, size: Int) {
         var size = start.size

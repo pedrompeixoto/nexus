@@ -5,6 +5,7 @@ struct SettingsView: View {
     let alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let checkWatcher: CheckWatcher
     let dotfilesSettings: DotfilesSettings
     let agentConnection: AgentConnection
     let agents: AgentsModel
@@ -13,7 +14,7 @@ struct SettingsView: View {
 
     var body: some View {
         SettingsPage {
-            NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher)
+            NotificationSettings(alertSettings: alertSettings, notifier: notifier, commentWatcher: commentWatcher, checkWatcher: checkWatcher)
             DotfilesSettingsSection(settings: dotfilesSettings)
             AgentSettings(connection: agentConnection, agents: agents, preferences: agentPreferences, terminals: terminals)
         }
@@ -24,6 +25,7 @@ struct NotificationSettings: View {
     @Bindable var alertSettings: AlertSettings
     let notifier: Notifier
     let commentWatcher: CommentWatcher
+    let checkWatcher: CheckWatcher
 
     @State private var testSent = false
 
@@ -96,21 +98,34 @@ struct NotificationSettings: View {
 
     private var gitHubRow: some View {
         SettingsRow(title: "GitHub") {
-            if let error = commentWatcher.lastError {
+            if let (error, subject) = gitHubProblem {
                 let presentation = GitHubErrorPresentation(error)
-                SettingsStatus(tone: .warning, systemImage: presentation.systemImage, text: "Can't check for comments. \(presentation.title).")
+                SettingsStatus(tone: .warning, systemImage: presentation.systemImage, text: "Can't check for \(subject). \(presentation.title).")
                     .help(presentation.message)
-            } else if let lastCheck = commentWatcher.lastCheck {
+            } else if let comments = commentWatcher.lastCheck, let checks = checkWatcher.lastCheck {
                 TimelineView(.everyMinute) { _ in
-                    Text("Checks for comments about once a minute. Last checked \(lastCheck, format: .relative(presentation: .named)).")
+                    Text("Checks for comments and failed CI about once a minute. Last checked \(min(comments, checks), format: .relative(presentation: .named)).")
                 }
             } else {
-                Text("Checks for comments about once a minute.")
+                Text("Checks for comments and failed CI about once a minute.")
             }
         } control: {
-            Button("Check now") { Task { await commentWatcher.check() } }
-                .buttonStyle(.nexus(.secondary))
-                .disabled(commentWatcher.isChecking)
+            Button("Check now") {
+                Task { await commentWatcher.check() }
+                Task { await checkWatcher.check() }
+            }
+            .buttonStyle(.nexus(.secondary))
+            .disabled(commentWatcher.isChecking || checkWatcher.isChecking)
+        }
+    }
+
+    private var gitHubProblem: (error: GitHubError, subject: String)? {
+        let checks = checkWatcher.isPartial ? "failed CI on some PRs" : "failed CI"
+        return switch (commentWatcher.lastError, checkWatcher.lastError) {
+        case let (error?, nil): (error, "comments")
+        case let (nil, error?): (error, checks)
+        case let (error?, _?): (error, "comments and \(checks)")
+        case (nil, nil): nil
         }
     }
 
@@ -121,7 +136,7 @@ struct NotificationSettings: View {
                 id: "test-\(UUID().uuidString)",
                 title: "Test notification",
                 subtitle: "Alert style: \(style.title)",
-                body: "New comments on your pull requests will look like this.",
+                body: "New comments and failed CI on your pull requests will look like this.",
                 spokenText: "This is a test notification from Nexus.",
                 url: CommentAlerts.summaryURL
             )])
